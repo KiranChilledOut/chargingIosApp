@@ -11,10 +11,12 @@ public struct ModelChain: Sendable, Equatable, Codable {
 
     public init(_ models: [String]) {
         // Empty entries come from a picker set to "None"; duplicates would
-        // make the same model fail twice before moving on.
+        // make the same model fail twice before moving on. A model Nebius has
+        // retired is asked under its replacement's name: the old id only
+        // answers "model not found".
         var seen = Set<String>()
         self.models = models
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map { RetiredModels.current($0) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 

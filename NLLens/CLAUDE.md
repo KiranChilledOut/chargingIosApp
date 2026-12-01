@@ -373,7 +373,7 @@ requirements** — and the answer had to admit it still could not give a figure.
 ## One model for both slots, and why the backups matter more for it
 
 The default for both `textModel` and `visionModel` is
-`deepseek-ai/DeepSeek-V4.1-Flash`, which is natively multimodal — its own
+`deepseek-ai/DeepSeek-V4.1-Flash-1017`, which is natively multimodal — its own
 vision encoder, interleaved image and text — so the screenshot and the
 conversation go to the same place.
 
@@ -382,6 +382,23 @@ primaries means one bad deployment takes translation *and* the screenshot
 paths down together, which is exactly the position a single model for both
 slots produced before. So the defaults ship with backups, deliberately
 different models, and the two slots do not share one.
+
+**Models retire, and a retired id is never rerouted.** On November 9, 2026
+Nebius removed `deepseek-ai/DeepSeek-V4.1-Flash` and its Qwen backup from
+serverless; both answered 404 from then on and every translation failed. So:
+
+- `RetiredModels` holds the replacements Nebius named in its notices, and
+  every `ModelChain` maps ids through it — a retired id saved in Settings or
+  left in a default is asked under its successor at once, offline.
+- For retirements the table does not know yet, the app reads the account's
+  model list once a day at launch (`ModelCatalog.checkDaily`) and swaps a
+  vanished model for its successor (`ModelRepair`: the named one, else the
+  newest dated release of the same id — never a guess), remembered in
+  `LearnedModels`. Settings does the same when it lists models, instead of
+  taking whatever sorts first, which could be an embedding model.
+- Two backups per slot, because one retirement took the primary and the only
+  text backup together. When Nebius publishes a deprecation notice, add it to
+  `RetiredModels`; `RetiredModelsTests` checks no default is on it.
 
 **A model being multimodal upstream does not mean the route serves images.**
 Nebius lists Qwen3.5 as text-to-text despite the upstream model being

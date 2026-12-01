@@ -22,17 +22,22 @@ public struct NebiusConfiguration: Sendable, Equatable, Codable {
     /// One model for both paths, because it does both: DeepSeek-V4.1-Flash is
     /// natively multimodal — its own vision encoder, interleaved image and
     /// text — so the screenshot and the conversation go to the same place.
-    public static let defaultTextModel = "deepseek-ai/DeepSeek-V4.1-Flash"
-    public static let defaultVisionModel = "deepseek-ai/DeepSeek-V4.1-Flash"
+    /// The dated 1017 release: Nebius retired the undated id on November 9,
+    /// 2026, and with it every translation until this default moved.
+    public static let defaultTextModel = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    public static let defaultVisionModel = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
 
     /// Which makes the backups matter more, not less. One model serving both
     /// primaries means one bad deployment takes translation *and* the
     /// screenshot paths down together — exactly the position a single model
     /// for both slots put this app in before. The backups are deliberately
-    /// different models, and the vision backup is one whose image support has
-    /// been relied on here for months.
-    public static let defaultTextBackups = ["Qwen/Qwen3-235B-A22B-Instruct-2507"]
-    public static let defaultVisionBackups = ["google/gemma-3-27b-it"]
+    /// different models, two of each, all on Nebius's list in December 2026
+    /// — the November retirement took the primary and the only text backup at
+    /// once, and one backup was not enough — and the two slots still share
+    /// none. The vision backups are gemma, whose image support has been relied
+    /// on here for months, and a model Nebius lists as taking images.
+    public static let defaultTextBackups = ["Qwen/Qwen3-30B-A3B-Instruct-2507", "openai/gpt-oss-120b"]
+    public static let defaultVisionBackups = ["google/gemma-3-27b-it", "nvidia/Nemotron-3.5-Super-VL"]
     public static let defaultBaseURL = URL(string: "https://api.tokenfactory.nebius.com/v1")!
 
     public init(

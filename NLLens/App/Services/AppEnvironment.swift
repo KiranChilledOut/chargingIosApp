@@ -60,6 +60,8 @@ public final class AppEnvironment: @unchecked Sendable {
         static let visionModel = "nllens.visionModel"
         static let textBackups = "nllens.textBackups"
         static let visionBackups = "nllens.visionBackups"
+        static let learnedModels = "nllens.learnedModels"
+        static let modelsCheckedAt = "nllens.modelsCheckedAt"
     }
 
     public var settings: AppSettings {
@@ -75,13 +77,16 @@ public final class AppEnvironment: @unchecked Sendable {
         }
     }
 
+    /// The models chosen, each read as the model that answers now: a model
+    /// Nebius retired is its replacement, and one that vanished from the
+    /// account's list is the successor found for it (`learnedModels`).
     public var textModel: String {
-        get { defaults.string(forKey: Key.textModel) ?? NebiusConfiguration.defaultTextModel }
+        get { learnedModels.resolve(defaults.string(forKey: Key.textModel) ?? NebiusConfiguration.defaultTextModel) }
         set { defaults.set(newValue, forKey: Key.textModel) }
     }
 
     public var visionModel: String {
-        get { defaults.string(forKey: Key.visionModel) ?? NebiusConfiguration.defaultVisionModel }
+        get { learnedModels.resolve(defaults.string(forKey: Key.visionModel) ?? NebiusConfiguration.defaultVisionModel) }
         set { defaults.set(newValue, forKey: Key.visionModel) }
     }
 
@@ -90,13 +95,49 @@ public final class AppEnvironment: @unchecked Sendable {
     /// Stored beside the primary rather than as one list, so an existing
     /// install keeps its chosen model and simply gains an empty backup list.
     public var textBackups: [String] {
-        get { defaults.stringArray(forKey: Key.textBackups) ?? NebiusConfiguration.defaultTextBackups }
+        get {
+            (defaults.stringArray(forKey: Key.textBackups) ?? NebiusConfiguration.defaultTextBackups)
+                .map(learnedModels.resolve)
+        }
         set { defaults.set(newValue, forKey: Key.textBackups) }
     }
 
     public var visionBackups: [String] {
-        get { defaults.stringArray(forKey: Key.visionBackups) ?? NebiusConfiguration.defaultVisionBackups }
+        get {
+            (defaults.stringArray(forKey: Key.visionBackups) ?? NebiusConfiguration.defaultVisionBackups)
+                .map(learnedModels.resolve)
+        }
         set { defaults.set(newValue, forKey: Key.visionBackups) }
+    }
+
+    /// Successors found for models that vanished from the account's list.
+    public var learnedModels: LearnedModels {
+        get {
+            guard let data = defaults.data(forKey: Key.learnedModels),
+                  let decoded = try? JSONDecoder().decode(LearnedModels.self, from: data)
+            else { return LearnedModels() }
+            return decoded
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: Key.learnedModels)
+        }
+    }
+
+    /// When the account's model list was last read for repairs.
+    public var modelsCheckedAt: Date? {
+        get { defaults.object(forKey: Key.modelsCheckedAt) as? Date }
+        set { defaults.set(newValue, forKey: Key.modelsCheckedAt) }
+    }
+
+    /// Takes in the account's model list: a model in use that is no longer on
+    /// it is swapped for its successor, if one is there, and remembered.
+    @discardableResult
+    public func repairModels(available: Set<String>) -> [ModelSwap] {
+        var learned = learnedModels
+        let swaps = learned.learn(available: available, inUse: textChain.models + visionChain.models)
+        if !swaps.isEmpty { learnedModels = learned }
+        return swaps
     }
 
     public var textChain: ModelChain {

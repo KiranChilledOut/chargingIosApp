@@ -61,6 +61,12 @@ struct RootView: View {
         .onOpenURL { url in
             IncomingImageCoordinator.shared.handle(url: url)
         }
+        // Nebius retires models every month or two, without rerouting them.
+        // Once a day the account's list is read and a vanished model swapped
+        // for its successor, before a translation meets the error.
+        .task {
+            await ModelCatalog.shared.checkDaily()
+        }
     }
 
     private var isPresentingOverlay: Binding<Bool> {

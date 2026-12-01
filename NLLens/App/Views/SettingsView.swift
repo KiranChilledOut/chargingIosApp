@@ -269,19 +269,31 @@ struct SettingsView: View {
             let models = try await client.listModels().sorted { $0.id < $1.id }
             availableModels = models
 
-            // Keep the current selection valid; a stale id would silently 404
-            // on every request.
-            if !models.contains(where: { $0.id == textModel }), let first = models.first {
-                textModel = first.id
-            }
-            if !models.contains(where: { $0.id == visionModel }), let first = models.first {
-                visionModel = first.id
-            }
+            // Keep the current selection valid; a stale id would 404 on every
+            // request. A model Nebius retired gets its successor — the named
+            // replacement, or the newest dated release of the same model —
+            // never just whatever sorts first, which can be an embedding model.
+            let available = Set(models.map(\.id))
+            AppEnvironment.shared.repairModels(available: available)
+            textModel = Self.valid(AppEnvironment.shared.textModel, in: available,
+                                   fallback: NebiusConfiguration.defaultTextModel)
+            visionModel = Self.valid(AppEnvironment.shared.visionModel, in: available,
+                                     fallback: NebiusConfiguration.defaultVisionModel)
         } catch let error as NebiusError {
             modelError = error.userMessage
         } catch {
             modelError = error.localizedDescription
         }
+    }
+
+    /// `chosen` if the account offers it; else its successor; else the
+    /// default if that is offered. Failing all three it is left as it is: the
+    /// backups answer, where a guessed model would fail every time.
+    private static func valid(_ chosen: String, in available: Set<String>, fallback: String) -> String {
+        if available.contains(chosen) { return chosen }
+        if let next = ModelRepair.successor(of: chosen, in: available) { return next }
+        if available.contains(fallback) { return fallback }
+        return chosen
     }
 
     /// Asks Tavily what this key actually does.

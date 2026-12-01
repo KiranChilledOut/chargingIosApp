@@ -276,9 +276,10 @@ final class DefaultModelTests: XCTestCase {
             primary: NebiusConfiguration.defaultVisionModel,
             backups: NebiusConfiguration.defaultVisionBackups
         )
-        // Two entries each: the dedupe would collapse them if a backup
-        // repeated its primary.
-        XCTAssertEqual(text.models.count, 2)
-        XCTAssertEqual(vision.models.count, 2)
+        // Three entries each: the dedupe would collapse them if a backup
+        // repeated its primary. Two backups, because the November 2026
+        // retirement took the primary and the only text backup at once.
+        XCTAssertEqual(text.models.count, 3)
+        XCTAssertEqual(vision.models.count, 3)
     }
 }

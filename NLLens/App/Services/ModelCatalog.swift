@@ -53,6 +53,21 @@ final class ModelCatalog: ObservableObject {
         }
     }
 
+    /// Once a day, at launch: reads the account's list, and a model in use
+    /// that Nebius has retired is swapped for its successor before a
+    /// translation meets the 404. Returns what was swapped.
+    @discardableResult
+    func checkDaily(now: Date = Date()) async -> [ModelSwap] {
+        let environment = AppEnvironment.shared
+        if let checked = environment.modelsCheckedAt, now.timeIntervalSince(checked) < 20 * 3600 { return [] }
+        guard environment.hasAPIKey, environment.settings.cloudEnabled else { return [] }
+        await refresh()
+        // A failed listing says nothing about any model.
+        guard errorMessage == nil, !models.isEmpty else { return [] }
+        environment.modelsCheckedAt = now
+        return environment.repairModels(available: Set(models.map(\.id)))
+    }
+
     /// The models worth offering for chat, most likely first.
     ///
     /// Embedding and vision-only entries are filtered out: picking one from a
