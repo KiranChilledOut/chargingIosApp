@@ -102,11 +102,10 @@ If it all works, go to the version page, choose the build, and click **Add for
 Review**, then **Submit for Review**.
 
 If App Review writes that nothing gets translated, or that the app "could not be
-verified", your server's log says why. It is on
-[dash.cloudflare.com](https://dash.cloudflare.com) under **Workers & Pages ›
-nllens-relay › Observability**, and goes back a few days. For "not installed
-from an accepted source", `server/wrangler.toml` says what to add; run
-`./setup.sh` again and ask them to try once more. A new build is not needed.
+verified", your server's log says why (see "Seeing what goes wrong" below). For
+"not installed from an accepted source", `server/wrangler.toml` says what to
+add; run `./setup.sh` again and ask them to try once more. A new build is not
+needed.
 
 ## Afterwards
 
@@ -117,9 +116,13 @@ most $0.10 a day, about 20 screens or questions. Both are in
 costs about half a cent. These are estimates from Nebius's prices in December
 2026: look at your real bill after the first week.
 
-**Seeing what goes wrong.** `cd server && npx wrangler@4 tail -c
-wrangler.local.toml` shows errors as they happen: an empty Nebius account, a
-retired model. Never what anyone wrote.
+**Seeing what goes wrong.** Your server's log is on
+[dash.cloudflare.com](https://dash.cloudflare.com), under **Workers & Pages ›
+nllens-relay › Observability**, and goes back a few days: an empty Nebius
+account, a retired model, a copy that was turned away. Never what anyone wrote.
+If **Metrics** beside it shows "Exceeded CPU limit", very large photos take more
+computing than Cloudflare's free plan allows. Their plan of $5 a month solves
+that.
 
 **Changing a key.** Run `./setup.sh` again and say yes when it asks. Nothing in
 the app changes, and nobody has to update.
