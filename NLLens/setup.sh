@@ -111,9 +111,18 @@ NODE
 cd server
 CONFIG=(-c wrangler.local.toml)
 wrangler d1 execute nllens "${CONFIG[@]}" --remote --file=schema.sql --yes >/dev/null
+tries=6
 if ! output=$(wrangler deploy "${CONFIG[@]}" 2>&1); then
   # The first server on an account needs a workers.dev name, which Cloudflare
   # asks for when it can see a person. Asked once, then done as before.
+  if [[ "$output" == *"workers.dev subdomain"* ]]; then
+    tries=40
+    echo
+    echo "Cloudflare now asks for a name for your web address, once for your whole account. Say yes, and"
+    echo "type something short, such as nllens: small letters, digits and dashes. Everyone can see it: it"
+    echo "is in the link to your privacy policy."
+    echo
+  fi
   wrangler deploy "${CONFIG[@]}" || stop "The server could not be deployed. The reason is above."
   output=$(wrangler deploy "${CONFIG[@]}" 2>&1) || { echo "$output"; stop "The server could not be deployed. The reason is above."; }
 fi
@@ -156,13 +165,13 @@ RELAY_HOST = $host
 CONFIG
 
 echo
-echo "Checking..."
-for _ in 1 2 3 4 5 6; do
+if [ "$tries" -gt 6 ]; then echo "Checking. A new address takes a few minutes to start working..."; else echo "Checking..."; fi
+for ((attempt = 0; attempt < tries; attempt++)); do
   health=$(curl -fsS -m 10 "https://$host/health" 2>/dev/null || true)
   [[ "$health" == *'"inference":true'*'"search":true'*'"enrolment":true'* ]] && ready=yes && break
   sleep 5
 done
-[ "${ready:-}" = yes ] || stop "The server is not answering as it should yet. Give it a minute, then open https://$host/health. All values should be true."
+[ "${ready:-}" = yes ] || stop "The server is not answering as it should yet, but everything is set up. Give it a few minutes, then open https://$host/health. All values should be true."
 
 bold "Done."
 cat <<DONE
