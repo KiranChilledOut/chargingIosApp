@@ -1,3 +1,4 @@
+import Vision
 import XCTest
 
 /// The app from the outside, in a simulator, with written-down answers in
@@ -61,7 +62,7 @@ final class FlowTests: XCTestCase {
     // MARK: - A picture, and everything about it
 
     @MainActor
-    func testFromPictureToAnswer() {
+    func testFromPictureToAnswer() throws {
         let app = launch()
         wait(for: app.buttons["Try an example"], 30)
         app.buttons["Try an example"].tap()
@@ -71,6 +72,7 @@ final class FlowTests: XCTestCase {
         // The controls fade so that it looks like the screen it replaces.
         XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
         picture("06-overlay")
+        let overlay = try read()
 
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)).tap()
         wait(for: app.buttons["Read as text"])
@@ -96,6 +98,7 @@ final class FlowTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         wait(for: app.staticTexts["History"])
         picture("10-history")
+        checkEnglish(overlay)
     }
 
     @MainActor
@@ -121,12 +124,13 @@ final class FlowTests: XCTestCase {
 
     /// The real share sheet, starting the real extension in its own process.
     @MainActor
-    func testTranslateToEnglishFromTheShareSheet() {
+    func testTranslateToEnglishFromTheShareSheet() throws {
         let app = launch()
         share(in: app, picture: "13-share-sheet")
 
         wait(for: app.buttons["Read as text"], 60)
         picture("14-on-top")
+        let overlay = try read()
         app.buttons["Explain this screen"].tap()
         wait(for: app.staticTexts["Watch out"], 40)
         picture("15-explained-on-top")
@@ -136,6 +140,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
         wait(for: app.images["The example, in Dutch"])
         picture("16-back-where-it-was")
+        checkEnglish(overlay)
     }
 
     /// Two at once, as files: what sharing screenshots from Photos does. They
@@ -169,6 +174,30 @@ final class FlowTests: XCTestCase {
         if let name { picture(name) }
         wait(for: action, 10)
         action.tap()
+    }
+
+    // MARK: - What is on the screen
+
+    /// The overlay is one picture to the system. So it is read the way a person
+    /// would: by looking.
+    @MainActor
+    private func read() throws -> String {
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+
+    /// Both lines of the heading and both beside the tick box. The recogniser
+    /// is not the same in every process: in the extension it once took the tick
+    /// box for a letter, and half of that sentence stayed in Dutch.
+    private func checkEnglish(_ text: String, line: UInt = #line) {
+        for english in ["Your monthly payment", "going up", "extend my contract", "one year"] {
+            XCTAssertTrue(text.contains(english), "\(english) is missing:\n\(text)", line: line)
+        }
+        for dutch in ["termijnbedrag", "omhoog", "verleng", "jaar"] {
+            XCTAssertFalse(text.contains(dutch), "\(dutch) still shows:\n\(text)", line: line)
+        }
     }
 
     // MARK: -

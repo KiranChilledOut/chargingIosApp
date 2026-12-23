@@ -288,16 +288,24 @@ Everything starts from the letters in the picture:
 - **The background is a colour that may change evenly** (`Ground`), which covers
   flat, gradient and paper in uneven light. On a gradient the most common
   colour is that of the letters.
-- **A photo is never level.** Half a degree over a full line is a third of its
-  height. `slope` comes from the recogniser's four corners and is followed when
-  measuring, covering and drawing.
+- **A screenshot is level, a photo never is, and the recogniser cannot tell.**
+  Its corners follow the outermost letters, so a word that ends in a g hangs
+  down on that side. "omhoog" came back three and a half degrees off, was
+  measured a size too small, no longer matched the rest of its heading and
+  stayed in Dutch. So the corners only suggest: the right slope is the one along
+  which the letters stand on one row, level unless another is clearly better.
+  On a photo it is followed when measuring, covering and drawing; half a degree
+  over a full line is a third of its height.
 - **Only lines set in the same style are joined** (`LineLook.isAlike` in
   `BlockGrouping`). A list row's title and its grey subtitle stand as close as
   two lines of a sentence; joined, they were translated and drawn as one.
 - **An icon read as a letter stays on the screen.** A tick box came back as "V"
   and the box around the line had it in it, so it was painted over. That box
   extended the contract by a year. `withoutIcons` is the guard, and
-  `OverlayTests` compares its pixels.
+  `OverlayTests` compares its pixels. Nor may the text take on its colour: in
+  green, the first line of that sentence no longer matched the second. It only
+  happened in the extension, because the recogniser is not the same in every
+  process, so the simulator reads the screen back in both.
 - **Never cut anything off.** `OverlayLayout` takes the free room first, then
   more lines, then a smaller size, and past half size it lets the text stick
   out. `testNothingIsEverCutOff` tries a thousand ways.

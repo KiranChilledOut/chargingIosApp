@@ -67,6 +67,20 @@ final class OverlayLayoutTests: XCTestCase {
         for line in run.lines { XCTAssertLessThanOrEqual(60 + ruler(line.text, 48, .regular), 1146) }
     }
 
+    /// In a card with 48 pixels of padding, there are 48 on the right as well.
+    /// Next to another text there is no card, and the room is there to use.
+    func testTextKeepsTheSamePaddingOnBothSidesOfACard() {
+        // With "it" still on the first line, 40 would be left.
+        let english = "Please note that for our own safety it will be switched off"
+        let inCard = plan((english, [line(100, 900, 500, room: (48, 152)), line(100, 600, 560, room: (48, 452))]))[0]
+        XCTAssertEqual(inCard.lines.count, 2)
+        for line in inCard.lines { XCTAssertLessThanOrEqual(line.left + ruler(line.text, inCard.fontSize, .regular), 1052 - 48) }
+
+        let beside = plan(("On", [line(100, 200, 500, room: (40, 100))]), ("Switched off", [line(300, 460, 500, room: (100, 170))]))[1]
+        XCTAssertEqual(beside.fontSize, 48)
+        XCTAssertEqual(beside.lines.count, 1)
+    }
+
     /// The rule that matters most: a reader cannot tell a shortened sentence
     /// from a complete one.
     func testNothingIsEverCutOff() {
@@ -142,6 +156,7 @@ final class OverlayLayoutTests: XCTestCase {
         }
         XCTAssertEqual(english("V Yes, extend", from: "V Ja, verleng"), "Yes, extend")
         XCTAssertEqual(english("Yes, extend", from: "V Ja, verleng"), "Yes, extend", "the model may have dropped it already")
+        XCTAssertEqual(english("Online ordering", from: "Online bestellen"), "Online ordering", "an icon beside it, but not in what was read")
     }
 
     func testATiltedLineIsFollowed() {

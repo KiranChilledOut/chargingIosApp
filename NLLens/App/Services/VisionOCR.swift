@@ -46,6 +46,7 @@ public enum VisionOCR {
     /// together, and that has to be known before anything is translated.
     public static func recognize(cgImage: CGImage) throws -> [TextBlock] {
         var blocks: [TextBlock] = []
+        var boxes: [Int: LineLook.Box] = [:]
 
         for observation in try lines(in: cgImage) {
             guard let candidate = observation.topCandidates(1).first else { continue }
@@ -56,22 +57,31 @@ public enum VisionOCR {
             let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
 
+            boxes[blocks.count] = box(of: observation, in: cgImage)
             blocks.append(TextBlock(
                 id: blocks.count,
                 text: text,
                 box: normalizedTopLeftBox(from: observation.boundingBox),
-                confidence: Double(candidate.confidence),
-                look: look(of: observation, text: text, in: cgImage)
+                confidence: Double(candidate.confidence)
             ))
+        }
+
+        // Which way a line runs shows better in all of them together.
+        let places = boxes.keys.sorted()
+        var compared = places.map { boxes[$0]! }
+        LineLook.Box.compare(&compared)
+        for (place, box) in zip(places, compared) {
+            let rows = box.rows(width: cgImage.width, height: cgImage.height)
+            blocks[place].look = Pixels(rows: rows, of: cgImage).map {
+                LineLook.measure($0, firstRow: rows.lowerBound, box: box, text: blocks[place].text)
+            }
         }
         return blocks
     }
 
     /// Nil for text that runs up or down the page. English cannot take its
     /// place, so on the picture it stays as it is; reading mode has it.
-    private static func look(
-        of observation: VNRecognizedTextObservation, text: String, in picture: CGImage
-    ) -> LineLook? {
+    private static func box(of observation: VNRecognizedTextObservation, in picture: CGImage) -> LineLook.Box? {
         let width = Double(picture.width), height = Double(picture.height)
         // Four corners rather than a box: on a photo, a line is rarely level.
         func corner(_ point: CGPoint) -> (x: Double, y: Double) {
@@ -82,19 +92,12 @@ public enum VisionOCR {
 
         let left = (topLeft.x + bottomLeft.x) / 2, right = (topRight.x + bottomRight.x) / 2
         guard right - left >= 4 else { return nil }
-        var slope = (topRight.y - topLeft.y + bottomRight.y - bottomLeft.y) / 2 / (right - left)
+        let slope = (topRight.y - topLeft.y + bottomRight.y - bottomLeft.y) / 2 / (right - left)
         guard abs(slope) < 0.35 else { return nil }
-        // On a screenshot every line is level, whatever the last decimal says.
-        if abs(slope) < 0.004 { slope = 0 }
-
-        let box = LineLook.Box(
+        return LineLook.Box(
             left: left, top: (topLeft.y + topRight.y) / 2,
             right: right, bottom: (bottomLeft.y + bottomRight.y) / 2, slope: slope
         )
-        let rows = box.rows(width: picture.width, height: picture.height)
-        return Pixels(rows: rows, of: picture).map {
-            LineLook.measure($0, firstRow: rows.lowerBound, box: box, text: text)
-        }
     }
 
     /// Where personal details are in a picture, so they can be covered.

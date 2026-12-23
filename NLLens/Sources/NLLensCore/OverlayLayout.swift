@@ -198,25 +198,32 @@ public enum OverlayLayout {
     /// beside it: up to the margin if that runs to the edge of the screen, or
     /// up to the arrow, the amount or the side of the button that is there.
     /// Another translation may want to grow as well, so with one of those it
-    /// shares.
+    /// shares. From the side of a card it stays as far as it does on the left.
     private static func room(for draft: Draft, among drafts: [Draft], margin: Double) -> ClosedRange<Double> {
         let lines = draft.block.lines
         let others = drafts.filter { $0.block.id != draft.block.id }.flatMap(\.block.lines)
+        func isShared(_ line: LineLook, onLeft: Bool) -> Bool {
+            let end = onLeft ? line.left - line.roomLeft : line.right + line.roomRight
+            return others.contains { other in
+                abs((onLeft ? other.right : other.left) - end) < 0.5 * line.fontSize
+                    && other.top < line.bottom && other.bottom > line.top
+            }
+        }
+        func padding(_ line: LineLook) -> Double {
+            let isInside = !line.openLeft && line.roomLeft < 4 * line.fontSize && !isShared(line, onLeft: true)
+            return max(0.6 * line.fontSize, draft.alignment == .left && isInside ? line.roomLeft : 0)
+        }
         func limit(_ line: LineLook, onLeft: Bool) -> Double {
-            let edge = onLeft ? line.left : line.right
             let free = onLeft ? line.roomLeft : line.roomRight
             let usable: Double
             if onLeft ? line.openLeft : line.openRight {
                 usable = free - margin
+            } else if isShared(line, onLeft: onLeft) {
+                usable = free / 2 - 0.3 * line.fontSize
             } else {
-                let end = onLeft ? edge - free : edge + free
-                let isShared = others.contains { other in
-                    abs((onLeft ? other.right : other.left) - end) < 0.5 * line.fontSize
-                        && other.top < line.bottom && other.bottom > line.top
-                }
-                usable = isShared ? free / 2 - 0.3 * line.fontSize : free - 0.6 * line.fontSize
+                usable = free - padding(line)
             }
-            return onLeft ? edge - max(0, usable) : edge + max(0, usable)
+            return onLeft ? line.left - max(0, usable) : line.right + max(0, usable)
         }
         // What is free beside every line, but at least what the Dutch had.
         let left = min(lines.map { limit($0, onLeft: true) }.max()!, lines.map(\.left).min()!)
@@ -260,12 +267,16 @@ public enum OverlayLayout {
         private var slope: Double { block.lines.map(\.slope).reduce(0, +) / Double(block.lines.count) }
 
         /// Without the character that stood for an icon, if the translation
-        /// kept it: the icon itself is still there.
+        /// kept it: the icon itself is still there. Never a whole word. An icon
+        /// is not always read, and "Online betalen" starts with the same word
+        /// in English.
         private static func words(of block: Block) -> [String] {
             var words = block.english.split(whereSeparator: \.isWhitespace).map(String.init)
             let dutch = block.source.split(whereSeparator: \.isWhitespace).map(String.init)
-            if block.lines[0].iconBefore, words.count > 1, words.first == dutch.first { words.removeFirst() }
-            if block.lines[block.lines.count - 1].iconAfter, words.count > 1, words.last == dutch.last { words.removeLast() }
+            if block.lines[0].iconBefore, words.count > 1, words[0].count == 1, words.first == dutch.first { words.removeFirst() }
+            if block.lines[block.lines.count - 1].iconAfter, words.count > 1, words[words.count - 1].count == 1, words.last == dutch.last {
+                words.removeLast()
+            }
 
             // "€" at the end of one line and the amount on the next is read as
             // nothing followed by a number.

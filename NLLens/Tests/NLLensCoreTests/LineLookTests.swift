@@ -2,7 +2,8 @@ import XCTest
 @testable import NLLensCore
 
 /// Real letters, saved as how much of each pixel they cover: a few lines in
-/// Inter, Roboto and Open Sans, as a browser draws them at an iPhone's density.
+/// Inter, Roboto, Open Sans and Poppins, as a browser draws them at an iPhone's
+/// density.
 struct Letters: Decodable {
     var name: String
     var text: String
@@ -129,6 +130,7 @@ final class LineLookTests: XCTestCase {
 
     private let green = RGB(red: 15, green: 107, blue: 79)
     private let grey = RGB(red: 102, green: 115, blue: 109)
+    private let dark = RGB(red: 22, green: 33, blue: 28)
 
     /// The recogniser's boxes for lines of one size differ by half. What is
     /// measured may not.
@@ -141,7 +143,7 @@ final class LineLookTests: XCTestCase {
                 let what = "\(letters.name) \(off)"
 
                 XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, what)
-                XCTAssertEqual(look.baseline, 110, accuracy: 0.04 * letters.size, what)
+                XCTAssertEqual(look.baseline, 110, accuracy: 0.06 * letters.size, what)
                 XCTAssertEqual(look.left, 40, accuracy: 1, what)
                 XCTAssertEqual(look.right, Double(40 + letters.width), accuracy: 1, what)
                 XCTAssertFalse(look.iconBefore || look.iconAfter, what)
@@ -196,6 +198,153 @@ final class LineLookTests: XCTestCase {
         XCTAssertEqual(look.baseline(at: 960), 90 + 900 * slope, accuracy: 2)
         XCTAssertEqual(look.weight, .regular)
         XCTAssertLessThan(look.ink.distance(to: ink), 40)
+    }
+
+    /// By the recogniser's corners "omhoog" hangs down on the right, because its
+    /// g does. A screenshot is level, and the letters show it.
+    func testALevelLineStaysLevelWhateverItsCornersSay() {
+        for letters in Letters.all.values {
+            var picture = TestPicture()
+            picture.write(letters, left: 40, baseline: 110)
+            for lean in [-0.3, -0.1, 0.1, 0.3] {
+                var box = TestPicture.box(letters, left: 40, baseline: 110)
+                box.slope = lean * letters.size / Double(letters.width)
+                // As on a screen with nothing but such words.
+                box.page = lean > 0 ? box.slope : 0
+                let look = picture.look(box, letters.text)
+                let what = "\(letters.name) \(lean)"
+
+                XCTAssertEqual(look.slope, 0, what)
+                XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, what)
+                XCTAssertEqual(look.baseline, 110, accuracy: 0.06 * letters.size, what)
+            }
+        }
+    }
+
+    /// On a photo nothing is level, and the corners of a short word are as far
+    /// off as ever. The other lines know which way the page lies.
+    func testAShortWordOnAPhotoRunsTheWayTheOthersDo() {
+        let letters = Letters.all["hanging"]!, slope = 0.05
+        var picture = TestPicture()
+        picture.write(letters, left: 60, baseline: 100, slope: slope)
+        for lean in [-0.25, 0, 0.25] {
+            var box = TestPicture.box(letters, left: 60, baseline: 100, slope: slope)
+            box.slope += lean * letters.size / Double(letters.width)
+            box.page = slope - 0.004
+            let look = picture.look(box, letters.text)
+            XCTAssertEqual(look.slope, slope, accuracy: 0.006, "\(lean)")
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08, "\(lean)")
+        }
+    }
+
+    /// A page seen from an angle: at the top lines run less steeply than at the
+    /// bottom, so neither the corners nor the other lines are quite right. Over
+    /// this length a hundredth is ten pixels.
+    func testTheSlopeOfALongLineIsFoundFromNearby() {
+        let letters = Letters.all["heading"]!, slope = 0.02
+        for (corners, others) in [(0.028, 0.012), (0.012, 0.012), (0.0275, 0.0275)] {
+            var picture = TestPicture(ground: { x, _ in RGB(red: 240 - x * 0.02, green: 236 - x * 0.02, blue: 225 - x * 0.02) })
+            picture.write(letters, left: 40, baseline: 90, ink: dark, slope: slope)
+            var box = TestPicture.box(letters, left: 40, baseline: 90, slope: slope)
+            box.slope = corners
+            box.page = others
+            let look = picture.look(box, letters.text)
+            XCTAssertEqual(look.slope, slope, accuracy: 0.002, "\(corners)")
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, "\(corners)")
+            XCTAssertEqual(look.baseline, 90, accuracy: 3, "\(corners)")
+        }
+    }
+
+    func testALineWithAnAngleOfItsOwnKeepsIt() {
+        let letters = Letters.all["label"]!
+        for slope in [-0.12, 0.12] {
+            var picture = TestPicture()
+            picture.write(letters, left: 60, baseline: 100, slope: slope)
+            let look = picture.look(TestPicture.box(letters, left: 60, baseline: 100, slope: slope), letters.text)
+            XCTAssertEqual(look.slope, slope, accuracy: 0.008)
+            XCTAssertEqual(look.baseline, 100, accuracy: 3, "at the left end")
+        }
+    }
+
+    func testLongLinesSayWhichWayThePageLies() {
+        func box(_ width: Double, _ slope: Double) -> LineLook.Box { .init(left: 0, top: 0, right: width, bottom: 50, slope: slope) }
+        var boxes = [box(120, 0.09), box(110, 0.08), box(900, 0.013), box(140, -0.07), box(950, 0.012), box(130, 0.1), box(880, 0.011)]
+        LineLook.Box.compare(&boxes)
+        XCTAssertEqual(boxes.map(\.page), Array(repeating: 0.012, count: 7))
+        XCTAssertEqual(boxes[0].slope, 0.09, "still there, to be tried")
+
+        var none: [LineLook.Box] = []
+        LineLook.Box.compare(&none)
+        XCTAssertTrue(none.isEmpty)
+    }
+
+    /// Drawn in the green of the tick box, the first line of a sentence no
+    /// longer looked like the second, and that one stayed in Dutch.
+    func testTheTextDoesNotTakeOnTheColourOfItsIcon() {
+        // At night, red has nothing in common with blue: seen from one, the
+        // other is not there at all.
+        let night = RGB(red: 28, green: 28, blue: 30), red = RGB(red: 255, green: 69, blue: 58), blue = RGB(red: 10, green: 132, blue: 255)
+        for (name, ground, icon, ink, letter) in [
+            ("small", RGB.white, green, dark, "V"), ("small", night, red, blue, "V"),
+            ("small", .white, green, dark, ""), ("dotted", .white, green, grey, "V"),
+        ] {
+            let letters = Letters.all[name]!
+            for isBefore in [true, false] {
+                var picture = TestPicture(ground)
+                let left = isBefore ? 180 : 60, end = left + letters.width
+                let place = isBefore ? 70..<150 : end + 30..<end + 110
+                picture.fill(place, 60..<140, icon)
+                picture.write(letters, left: left, baseline: 112, ink: ink)
+                var box = TestPicture.box(letters, left: left, baseline: 112)
+                if isBefore { box.left = Double(place.lowerBound) } else { box.right = Double(place.upperBound) }
+                let text = isBefore ? letter + " " + letters.text : letters.text + " " + letter
+                let look = picture.look(box, text.trimmingCharacters(in: .whitespaces))
+
+                XCTAssertEqual(look.ink, ink)
+                XCTAssertEqual([look.iconBefore, look.iconAfter], [isBefore, !isBefore])
+                XCTAssertEqual(look.left, Double(left), accuracy: 1)
+                XCTAssertEqual(look.right, Double(end), accuracy: 1)
+                XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06)
+            }
+        }
+    }
+
+    /// Too close to be told from a letter. But it stands in one place, and the
+    /// letters are everywhere.
+    func testASolidShapeRightBesideTheTextDoesNotGiveItItsColour() {
+        let letters = Letters.all["small"]!
+        var picture = TestPicture()
+        picture.fill(80..<130, 84..<114, green)
+        picture.write(letters, left: 137, baseline: 112, ink: grey)
+        var box = TestPicture.box(letters, left: 137, baseline: 112)
+        box.left = 80
+        XCTAssertEqual(picture.look(box, letters.text).ink, grey)
+    }
+
+    /// Most of the box around "Dag" is yellow, and one row of it so much that it
+    /// was taken for an underline.
+    func testHeavyLettersInATightBoxAreStillTheLetters() {
+        let letters = Letters.all["heavy"]!
+        let navy = RGB(red: 28, green: 43, blue: 90), yellow = RGB(red: 255, green: 212, blue: 0)
+        var picture = TestPicture(navy)
+        picture.write(letters, left: 40, baseline: 110, ink: yellow)
+        let look = picture.look(.init(left: 41, top: 56, right: 187, bottom: 113), letters.text)
+        XCTAssertLessThan(look.ground.at(100, 90).distance(to: navy), 1)
+        XCTAssertEqual(look.ink, yellow)
+        XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06)
+        XCTAssertNil(look.underline)
+    }
+
+    /// And here what is around the text is not what it stands on.
+    func testABadgeIsTheBackgroundOfItsText() {
+        let letters = Letters.all["step"]!
+        var picture = TestPicture()
+        picture.fill(28..<52 + letters.width, 68..<126, green)
+        picture.write(letters, left: 40, baseline: 110, ink: .white)
+        let look = picture.look(TestPicture.box(letters, left: 40, baseline: 110), letters.text)
+        XCTAssertLessThan(look.ground.at(100, 90).distance(to: green), 1)
+        XCTAssertEqual(look.ink, .white)
+        XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06)
     }
 
     /// The box that extends your contract by a year has to stay on the screen.

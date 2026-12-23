@@ -153,7 +153,10 @@ final class OverlayTests: XCTestCase {
     /// Set in the size, weight and colour it had, whatever the box says.
     func testTheRecognisersLinesAreMeasured() throws {
         let picture = try XCTUnwrap(Picture.upright(XCTUnwrap(UIImage(named: "Example"))).cgImage)
-        let looks = Dictionary(try VisionOCR.recognize(cgImage: picture).map { ($0.text, $0.look) }, uniquingKeysWith: { first, _ in first })
+        let found = try VisionOCR.recognize(cgImage: picture)
+        XCTAssertEqual(found.filter { $0.look?.slope != 0 }.map(\.text), [], "every line on a screen is level")
+
+        let looks = Dictionary(found.map { ($0.text, $0.look) }, uniquingKeysWith: { first, _ in first })
         func look(_ text: String) throws -> LineLook { try XCTUnwrap(looks[text] ?? nil, "\(looks.keys)") }
 
         let expected: [(String, Double, LineLook.Weight)] = [

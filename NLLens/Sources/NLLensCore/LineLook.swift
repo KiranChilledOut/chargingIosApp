@@ -191,7 +191,10 @@ extension LineLook {
         public var top: Double
         public var right: Double
         public var bottom: Double
+        /// Which way the line runs by its corners, and which way most lines on
+        /// the picture run. Neither has to be right: the letters decide.
         public var slope: Double
+        public var page = 0.0
 
         public init(left: Double, top: Double, right: Double, bottom: Double, slope: Double = 0) {
             self.left = left
@@ -208,11 +211,22 @@ extension LineLook {
         /// enough around it to find letters that stick out and to see where
         /// the next line begins.
         public func rows(width: Int, height: Int) -> Range<Int> {
-            let drift = abs(slope) * max(midX, Double(width) - midX)
+            let drift = max(abs(slope), abs(page)) * max(midX, Double(width) - midX)
             let margin = self.height * 0.5 + drift
             let first = min(max(0, Int((top - margin).rounded(.down))), height)
             let last = min(height, Int((bottom + margin).rounded(.up)))
             return first..<max(first, last)
+        }
+
+        /// Tells each line which way most of them run. A long one counts for
+        /// more: its corners are no further off than those of a single word.
+        public static func compare(_ boxes: inout [Box]) {
+            let ranked = boxes.map { (slope: $0.slope, weight: pow(($0.right - $0.left) / max($0.height, 1), 2)) }
+                .sorted { $0.slope < $1.slope }
+            let half = ranked.reduce(0) { $0 + $1.weight } / 2
+            var sum = 0.0
+            let page = ranked.first { sum += $0.weight; return sum >= half }?.slope ?? 0
+            for index in boxes.indices { boxes[index].page = page }
         }
     }
 
@@ -225,10 +239,11 @@ extension LineLook {
     public static func measure(_ strip: Pixels, firstRow: Int, box: Box, text: String) -> LineLook {
         strip.bytes.withUnsafeBufferPointer { bytes in
             let first = Double(firstRow)
+            var box = box
+            box.top -= first
+            box.bottom -= first
             let measuring = Measuring(
-                bytes: bytes, width: strip.width, height: strip.height,
-                box: Box(left: box.left, top: box.top - first, right: box.right, bottom: box.bottom - first, slope: box.slope),
-                text: text
+                bytes: bytes, width: strip.width, height: strip.height, box: box, slope: 0, text: text
             )
             var look = measuring.run()
             look.top += first
@@ -244,10 +259,10 @@ extension LineLook {
     static func guess(box: Box, text: String, ground: Ground) -> LineLook {
         let reach = Reach(of: text)
         let size = box.height / (reach.up + reach.down + 0.12)
-        let drop = box.slope * (box.left - box.midX)
+        let drop = box.page * (box.left - box.midX)
         return LineLook(
             left: box.left, right: box.right, top: box.top + drop, bottom: box.bottom + drop,
-            baseline: box.bottom - (reach.down + 0.06) * size + drop, slope: box.slope, fontSize: size,
+            baseline: box.bottom - (reach.down + 0.06) * size + drop, slope: box.page, fontSize: size,
             ink: ground.at(box.midX, (box.top + box.bottom) / 2).readable, ground: ground
         )
     }
@@ -260,6 +275,9 @@ struct Reach {
     /// Small letters, with the bit that round ones stick out at either end.
     var up = 0.555
     var down = 0.0
+    /// Whether nothing but the dots of i's and j's stands out above, as in
+    /// "nieuw". They are not attached to anything.
+    var isDotted = false
 
     init(of text: String) {
         for written in text {
@@ -268,7 +286,8 @@ struct Reach {
             switch character {
             case "b", "d", "f", "h", "k", "l", "ß", "(", ")", "[", "]", "{", "}", "|", "/", "\\": up = max(up, 0.74)
             case "t": up = max(up, 0.65)
-            case "i", "j", "%", "€", "$", "£", "&", "?", "!", "'", "\"", "‘", "’", "“", "”": up = max(up, 0.72)
+            case "i", "j": isDotted = true
+            case "%", "€", "$", "£", "&", "?", "!", "'", "\"", "‘", "’", "“", "”": up = max(up, 0.72)
             default: if character.isUppercase || character.isNumber { up = max(up, 0.72) }
             }
             switch character {
@@ -278,6 +297,8 @@ struct Reach {
             default: break
             }
         }
+        isDotted = isDotted && up < 0.72
+        if isDotted { up = 0.72 }
     }
 
     /// The letter under an accent, and whether there is one: é, ï, ó.
@@ -309,17 +330,19 @@ private struct Measuring {
     let width: Int
     let height: Int
     let box: LineLook.Box
+    let slope: Double
     let text: String
     /// How many rows lower each column is than the middle.
     let drift: [Int]
 
-    init(bytes: UnsafeBufferPointer<UInt8>, width: Int, height: Int, box: LineLook.Box, text: String) {
+    init(bytes: UnsafeBufferPointer<UInt8>, width: Int, height: Int, box: LineLook.Box, slope: Double, text: String) {
         self.bytes = bytes
         self.width = width
         self.height = height
         self.box = box
+        self.slope = slope
         self.text = text
-        let middle = box.midX, slope = box.slope
+        let middle = box.midX
         drift = (0..<width).map { slope == 0 ? 0 : Int((slope * (Double($0) - middle)).rounded()) }
     }
 
@@ -330,26 +353,39 @@ private struct Measuring {
 
         let paper = paper(x, y)
         func guess() -> LineLook { .guess(box: box, text: text, ground: paper.ground) }
-        guard let ink = ink(on: paper, x, y) else { return guess() }
-        let coverage = Coverage(self, paper, ink)
+        guard var ink = ink(on: paper, x, y) else { return guess() }
+        var coverage = Coverage(self, paper, ink)
+        if slope == 0 {
+            let slope = slope(of: coverage, x, y)
+            if slope != 0 {
+                return Measuring(bytes: bytes, width: width, height: height, box: box, slope: slope, text: text).run()
+            }
+        }
         let words = withoutIcons(coverage, x, y)
-        guard let found = rows(of: coverage, words.columns, y) else { return guess() }
+        if words.before || words.after, let own = self.ink(on: paper, words.columns, y), own.distance(to: ink) > 24 {
+            // There was more of the icon than of the letters.
+            ink = own
+            coverage = Coverage(self, paper, ink)
+        }
+        let reach = Reach(of: text)
+        guard let found = rows(of: coverage, words.columns, y, isDotted: reach.isDotted) else { return guess() }
         let rows = found.letters
         guard let columns = columns(of: coverage, rows, words) else { return guess() }
 
-        let reach = Reach(of: text)
         let size = Double(rows.count) / (reach.up + reach.down)
         let baseline = Double(rows.lowerBound) + reach.up * size
         let left = room(coverage, from: columns.lowerBound - 2, by: -1, rows)
         let right = room(coverage, from: columns.upperBound + 1, by: 1, rows)
-        let drop = box.slope * (Double(columns.lowerBound) - box.midX)
-        let first = words.before ? text.split(separator: " ").dropFirst().first?.first : text.first
+        let drop = slope * (Double(columns.lowerBound) - box.midX)
+        // An icon may have been read as a letter, or not at all.
+        let spoken = text.split(separator: " ")
+        let first = words.before && spoken.count > 1 && spoken[0].count == 1 ? spoken[1].first : text.first
 
         return LineLook(
             left: Double(columns.lowerBound), right: Double(columns.upperBound),
             top: Double(rows.lowerBound) + drop, bottom: Double(rows.upperBound) + drop,
             start: Double(columns.lowerBound) - Reach.bearing(of: first) * size,
-            baseline: baseline + drop, slope: box.slope, fontSize: size,
+            baseline: baseline + drop, slope: slope, fontSize: size,
             stroke: stroke(of: coverage, size: size, baseline: baseline, columns) / size,
             ink: ink, ground: paper.ground,
             underline: found.rule.map { .init(below: Double($0.lowerBound) - baseline, thickness: Double($0.count)) },
@@ -363,6 +399,43 @@ private struct Measuring {
     func pixel(_ x: Int, _ y: Int) -> RGB {
         let at = (min(max(y + drift[x], 0), height - 1) * width + x) * 4
         return RGB(red: Double(bytes[at]), green: Double(bytes[at + 1]), blue: Double(bytes[at + 2]))
+    }
+
+    // MARK: Slope
+
+    /// Which way the line runs.
+    ///
+    /// The recogniser puts the corners of a box around the outermost letters,
+    /// so a word that ends in a g hangs down on that side: "omhoog", on a
+    /// screen where everything is level, by three and a half degrees. The
+    /// letters know better. Along the line they are written on, they all stand
+    /// on one row, and that is a sharp edge; along any other it is smeared out.
+    private func slope(of coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>) -> Double {
+        let length = Double(x.count), margin = y.count * 3 / 10
+        let rows = max(0, y.lowerBound - margin)..<min(height, y.upperBound + margin)
+        func sharpness(_ slope: Double) -> Double { coverage.sharpness(along: slope, from: box.midX, x, rows) }
+
+        // Level, as on any screenshot, unless another way is clearly better.
+        let suggested = [box.page, box.slope].filter { abs($0) * length > 1.5 }
+        guard !suggested.isEmpty else { return 0 }
+        var best = 0.0, sharpest = 1.15 * sharpness(0)
+        for slope in suggested {
+            let sharp = sharpness(slope)
+            if sharp > sharpest { (best, sharpest) = (slope, sharp) }
+        }
+        guard best != 0 else { return 0 }
+
+        // On a photo, then. The corners are near, and from there it is found.
+        var step = 0.08 * Double(y.count) / length
+        while step * length > 1 {
+            let sides = [best - step, best + step].map { (slope: $0, sharp: sharpness($0)) }
+            if let better = sides.max(by: { $0.sharp < $1.sharp }), better.sharp > sharpest {
+                (best, sharpest) = better
+            } else {
+                step /= 2
+            }
+        }
+        return best
     }
 
     // MARK: Paper
@@ -379,10 +452,10 @@ private struct Measuring {
         var colour: RGB
     }
 
-    /// The background, as it is just above and below the letters or as most of
-    /// it is between them, whichever explains more of the box. A badge can be
-    /// so tight that what is around the text is no longer what it stands on;
-    /// on a gradient, the most common colour is that of the letters.
+    /// The background. That is what is above and below the letters, if it also
+    /// goes on between them. A badge can be so tight that it does not; then it
+    /// is that or the most common colour in the box, whichever explains more of
+    /// it. Not simply the most common one: in a tight box, heavy letters are.
     private func paper(_ x: Range<Int>, _ y: Range<Int>) -> Paper {
         let near = max(1, Int(Double(y.count) * 0.06))
         let far = max(near + 2, Int(Double(y.count) * 0.28))
@@ -399,16 +472,35 @@ private struct Measuring {
         let within = samples(Array(y))
         let around = samples(Array(above) + Array(below))
 
-        func share(_ paper: Paper) -> Double {
-            let reach = max(36, 4 * paper.grain)
-            return Double(within.filter { $0.colour.distance(to: paper.ground.at($0.x, $0.y)) < reach }.count) / Double(within.count)
+        func isPaper(_ sample: Sample, _ paper: Paper) -> Bool {
+            sample.colour.distance(to: paper.ground.at(sample.x, sample.y)) < max(36, 4 * paper.grain)
         }
+        func share(_ paper: Paper) -> Double { Double(within.filter { isPaper($0, paper) }.count) / Double(within.count) }
+
+        /// Whether there are gaps between the letters that are nothing but this,
+        /// from above the line to below it.
+        func runsThrough(_ paper: Paper) -> Bool {
+            let rows = above.lowerBound..<max(above.lowerBound + 1, below.upperBound)
+            let edge = x.count / 10, step = max(1, x.count / 240)
+            var gaps = 0
+            for column in stride(from: x.lowerBound + edge, to: x.upperBound - edge, by: step) {
+                var others = 0
+                for row in stride(from: rows.lowerBound, to: rows.upperBound, by: max(1, rows.count / 24)) {
+                    let sample = Sample(x: Double(column), y: Double(row + drift[column]), colour: pixel(column, row))
+                    if !isPaper(sample, paper) { others += 1 }
+                    if others > 2 { break }
+                }
+                if others <= 2 { gaps += 1 }
+                if gaps > 1 { return true }
+            }
+            return false
+        }
+
+        let outer = around.count > 20 ? fit(around, from: median(around)) : nil
+        if let outer, runsThrough(outer) { return outer }
         var tally = Tally()
         within.forEach { tally.add($0.colour, 1) }
-        let choices = [
-            around.count > 20 ? fit(around, from: median(around)) : nil,
-            tally.most.flatMap { fit(within, from: $0) },
-        ].compactMap { $0 }
+        let choices = [outer, tally.most.flatMap { fit(within, from: $0) }].compactMap { $0 }
         return choices.max { share($0) < share($1) } ?? Paper(ground: Ground(tally.most ?? .white), grain: 0)
     }
 
@@ -476,19 +568,25 @@ private struct Measuring {
     /// the further it is from it. The soft edges of letters are many, but
     /// every one of them is a different mixture.
     ///
+    /// Not simply by the pixel: a tick box in front of the words is solid, and
+    /// has more of them than a line of thin letters. But it stands in one
+    /// place, and letters are everywhere. So a column counts for no more than
+    /// a stroke through it would.
+    ///
     /// On a photo the letters are blurred and most of that is still soft edge.
     /// So from what goes the same way, the far end is taken.
     private func ink(on paper: Paper, _ x: Range<Int>, _ y: Range<Int>) -> RGB? {
         let step = max(1, Int((Double(x.count * y.count) / 6_000).squareRoot()))
         let least = max(48, 5 * paper.grain)
+        let stroke = max(1, y.count / 8 / step)
         var tally = Tally()
         var found: [(colour: RGB, distance: Double)] = []
-        for row in stride(from: y.lowerBound, to: y.upperBound, by: step) {
-            for column in stride(from: x.lowerBound, to: x.upperBound, by: step) {
+        for column in stride(from: x.lowerBound, to: x.upperBound, by: step) {
+            for row in stride(from: y.lowerBound, to: y.upperBound, by: step) {
                 let colour = pixel(column, row)
                 let distance = colour.distance(to: paper.ground.at(Double(column), Double(row + drift[column])))
                 if distance > least {
-                    tally.add(colour, distance)
+                    tally.add(colour, distance, in: column, atMost: stroke)
                     found.append((colour, distance))
                 }
             }
@@ -515,19 +613,24 @@ private struct Measuring {
     /// Colours counted in groups of nearly the same, so a little noise does not
     /// make a hundred colours out of one.
     private struct Tally {
-        private var groups: [Int: (weight: Double, count: Double, red: Double, green: Double, blue: Double)] = [:]
-        private(set) var count = 0
+        private struct Group {
+            var weight = 0.0, count = 0.0, red = 0.0, green = 0.0, blue = 0.0
+            var column = -1, inColumn = 0
+        }
+        private var groups: [Int: Group] = [:]
 
-        mutating func add(_ colour: RGB, _ weight: Double) {
+        /// Column by column, if it matters how many there are in one.
+        mutating func add(_ colour: RGB, _ weight: Double, in column: Int = 0, atMost most: Int = .max) {
             let key = (Int(colour.red) / 8 * 32 + Int(colour.green) / 8) * 32 + Int(colour.blue) / 8
-            var group = groups[key] ?? (0, 0, 0, 0, 0)
-            group.weight += weight
+            var group = groups[key] ?? Group()
+            if group.column != column { (group.column, group.inColumn) = (column, 0) }
+            group.inColumn += 1
+            if group.inColumn <= most { group.weight += weight }
             group.count += 1
             group.red += colour.red
             group.green += colour.green
             group.blue += colour.blue
             groups[key] = group
-            count += 1
         }
 
         var most: RGB? {
@@ -621,6 +724,36 @@ private struct Measuring {
             }
         }
 
+        /// How abruptly the ink begins and ends from one row to the next, when
+        /// the rows follow this slope.
+        func sharpness(along slope: Double, from middle: Double, _ columns: Range<Int>, _ rows: Range<Int>) -> Double {
+            var ink = [Float](repeating: 0, count: rows.count)
+            let height = share.count / width
+            share.withUnsafeBufferPointer { share in
+                ink.withUnsafeMutableBufferPointer { ink in
+                    guard let share = share.baseAddress, let ink = ink.baseAddress else { return }
+                    var x = columns.lowerBound
+                    while x < columns.upperBound {
+                        let down = Int((slope * (Double(x) - middle)).rounded())
+                        var row = max(rows.lowerBound, -down)
+                        let end = min(rows.upperBound, height - down)
+                        while row < end {
+                            ink[row - rows.lowerBound] += share[(row + down) * width + x]
+                            row += 1
+                        }
+                        x += 1
+                    }
+                }
+            }
+            var sum = 0.0, place = 1
+            while place < ink.count {
+                let step = Double(ink[place] - ink[place - 1])
+                sum += step * step
+                place += 1
+            }
+            return sum
+        }
+
         /// How many pixels in part of a column are not background.
         func strangers(inColumn x: Int, _ rows: Range<Int>) -> Int {
             strange.withUnsafeBufferPointer { strange in
@@ -637,7 +770,7 @@ private struct Measuring {
 
     // MARK: Icons
 
-    /// The box without an icon at either end that was read as a letter.
+    /// The box without an icon at either end.
     ///
     /// Either it is no letter by the look of it, or it was read as a single
     /// character and stands further off than words do from each other. "U" is a
@@ -646,12 +779,12 @@ private struct Measuring {
         _ coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>
     ) -> (columns: Range<Int>, before: Bool, after: Bool) {
         let size = Double(y.count) * 0.85
-        let isInk = x.map { coverage.inColumn($0, y) >= 0.6 }
+        // An icon may well have a colour of its own.
+        let isInk = x.map { coverage.inColumn($0, y) >= 0.6 || coverage.strangers(inColumn: $0, y) > 2 }
         let spoken = text.split(separator: " ")
-        guard spoken.count > 1 else { return (x, false, false) }
 
         /// Where the words begin, seen from one end, if an icon comes first.
-        func start(_ order: [Int], word: Substring) -> Int? {
+        func start(_ order: [Int], word: Substring?) -> Int? {
             let places = order.indices.filter { isInk[order[$0]] }
             guard let outer = places.first else { return nil }
             var from = outer, last = outer
@@ -661,8 +794,9 @@ private struct Measuring {
                 if gap > 0.3 * size {
                     let ends = [order[from], order[last]].sorted()
                     let columns = x.lowerBound + ends[0]..<x.lowerBound + ends[1] + 1
-                    let isAlone = word.count == 1 && gap > 0.65 * size
-                    guard Double(place - outer) < 3 * size, isAlone || looksDrawn(coverage, columns, size: size, y) else { break }
+                    let isAlone = spoken.count > 1 && word?.count == 1 && gap > 0.65 * size
+                    // Next to small print, a tick box is large.
+                    guard Double(place - outer) < 4.5 * size, isAlone || looksDrawn(coverage, columns, size: size, y) else { break }
                     // An empty tick box is two strokes, one after the other:
                     // its top and bottom are outside the box around the text.
                     words = order[place]
@@ -672,8 +806,8 @@ private struct Measuring {
             }
             return words
         }
-        let left = start(Array(isInk.indices), word: spoken[0])
-        let right = start(isInk.indices.reversed(), word: spoken[spoken.count - 1])
+        let left = start(Array(isInk.indices), word: spoken.first)
+        let right = start(isInk.indices.reversed(), word: spoken.last)
         let from = x.lowerBound + (left ?? 0), to = x.lowerBound + (right ?? isInk.count - 1) + 1
         guard to - from >= 4 else { return (x, false, false) }
         return (from..<to, left != nil, right != nil)
@@ -702,20 +836,35 @@ private struct Measuring {
     /// The rows with letters in them: out from the middle of the box, until
     /// there is a gap wider than the one under the dot of an i. And the rows
     /// of a line under the text, if there is one.
-    private func rows(of coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>) -> (letters: Range<Int>, rule: Range<Int>?)? {
+    private func rows(
+        of coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>, isDotted: Bool
+    ) -> (letters: Range<Int>, rule: Range<Int>?)? {
         let ink = (0..<height).map { coverage.inRow($0, x) }
-        // Letters never cover this much of a row. An underline, a border or a
+        // Few letters cover this much of a row. An underline, a border or a
         // divider does.
-        func isRule(_ row: Int) -> Bool { ink[row] > 0.8 * Double(x.count) }
-        func hasLetters(_ row: Int) -> Bool { ink[row] >= 0.9 && !isRule(row) }
+        func isFull(_ row: Int) -> Bool { ink[row] > 0.8 * Double(x.count) }
+        func hasLetters(_ row: Int) -> Bool { ink[row] >= 0.9 }
 
         let quarter = y.count / 4
         guard let middle = (y.lowerBound + quarter..<y.upperBound - quarter)
-            .filter({ !isRule($0) }).max(by: { ink[$0] < ink[$1] }), hasLetters(middle) else { return nil }
+            .filter({ !isFull($0) }).max(by: { ink[$0] < ink[$1] }), hasLetters(middle) else { return nil }
+
+        /// The feet of "12" and the bowls of "Dag" can be as wide as the word
+        /// too. But they are attached to the rest of it, and a rule stands off:
+        /// coming from the middle, there is next to nothing just before it.
+        let usual = y.map { ink[$0] }.filter { $0 >= 0.9 }.sorted()
+        let centre = (y.lowerBound + y.upperBound) / 2
+        func isRule(_ row: Int) -> Bool {
+            guard isFull(row) else { return false }
+            let step = row > centre ? 1 : -1
+            guard let before = stride(from: row, to: centre, by: -step).first(where: { !isFull($0) }) else { return true }
+            return min(ink[before], ink[before - step]) < 0.4 * usual[usual.count / 2]
+        }
 
         let gap = max(2, Int(Double(y.count) * 0.12))
+        let above = isDotted ? max(gap, Int((Double(y.count) * 0.17).rounded(.up))) : gap
         var top = middle, row = middle - 1
-        while row >= 0, top - row <= gap, !isRule(row) {
+        while row >= 0, top - row <= above, !isRule(row) {
             if hasLetters(row) { top = row }
             row -= 1
         }
@@ -725,7 +874,7 @@ private struct Measuring {
         row = middle + 1
         while row < height, row - reached <= gap {
             if isRule(row) {
-                let end = (row..<height).first { !isRule($0) } ?? height
+                let end = (row..<height).first { !isFull($0) } ?? height
                 // An underline is as long as its text. What goes on past both
                 // ends is the side of a button, or a divider.
                 guard rule == nil, end - row <= max(2, y.count / 7), !goesOn(coverage, row, x, by: y.count / 3) else { break }
