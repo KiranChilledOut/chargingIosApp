@@ -88,13 +88,18 @@ For every later upload, first raise `CURRENT_PROJECT_VERSION` in
 
 ## 5. Try it as a stranger would, then submit
 
-Under **TestFlight**, add yourself and one other person, and install NL Lens
-from the TestFlight app. This is the first copy that goes through everything a
-customer's does, so do it before you submit: welcome screen, example, share
-sheet, a photo of a letter.
+Under **TestFlight**, make an internal group with yourself in it, and install NL
+Lens from the TestFlight app. It is signed the way a customer's copy is, and
+that is worth trying before you submit:
 
-If it works there, go to the version page, choose the build, and **Submit for
-Review**.
+1. In Settings, turn **Cloud AI** off and on again. Your server knows this phone
+   as yours; this makes it forget, and the new copy has to prove itself the way
+   everyone's does. If it did, "Today's free AI" is there now: the daily limit.
+2. Try the example, the share sheet, and a photo of a letter.
+3. `server/phone.sh owner` with your Support ID takes the limit off again.
+
+If it all works, go to the version page, choose the build, and click **Add for
+Review**, then **Submit for Review**.
 
 ## Afterwards
 

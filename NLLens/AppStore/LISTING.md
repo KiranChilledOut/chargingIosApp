@@ -72,6 +72,24 @@ translate,translator,nederlands,screenshot,letter,form,expat,netherlands,holland
 
 Primary **Utilities**, secondary **Reference**.
 
+## Copyright
+
+The year and your name or company, such as `2026 Jane Jansen`. Apple adds the ©.
+
+## Content rights
+
+**Yes**, it shows content of others, and you may: an answer can quote a page it
+looked up, with a link to it. What people translate is their own. There is
+nothing to upload, but the statement is yours, so read it.
+
+## Price and availability
+
+- Price: **0.00**, as the base price. The app is free and has nothing for sale.
+- Countries: **Specific Countries or Regions**, and then all of them except
+  China mainland, which wants its own filings for an app with AI in it. Do not
+  choose only the Netherlands: people who have just moved there often still
+  have the Apple Account of the country they came from.
+
 ## Addresses
 
 `./setup.sh` prints both.
@@ -83,6 +101,7 @@ Primary **Utilities**, secondary **Reference**.
 
 "Do you or your third-party partners collect data from this app?" **Yes.**
 These four, and nothing else. They match `PrivacyInfo.xcprivacy` in the app.
+Click **Publish** when they are in.
 
 | Data type | Why it is on the list | Used for | Linked to identity | Tracking |
 |---|---|---|---|---|

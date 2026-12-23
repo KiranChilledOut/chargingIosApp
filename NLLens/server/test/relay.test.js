@@ -406,6 +406,12 @@ test('the owner\'s phone, run from Xcode, has no limits', async () => {
   await owner.enrol(apple, { attest: { category: 4 } });
   upstream = () => completion();
   assert.equal((await ask(owner)).status, 200);
+  // Until it is forgotten. That is how the owner tries a TestFlight copy the
+  // way everyone else will have it (PUBLISH.md).
+  assert.equal((await owner.request('DELETE', '/v1/device')).status, 204);
+  await owner.enrol(apple, { attest: { category: 2 } });
+  assert.equal((await (await owner.request('GET', '/v1/device')).json()).limited, true);
+  await refuses(await ask(owner), 429, 'daily_limit');
 });
 
 // MARK: - Search
