@@ -96,12 +96,21 @@ link to someone's phone, and a Support ID is there to find one.
 
 ## Age rating
 
-**None** or **No** to everything. Three that make people hesitate:
+**None** or **No** to everything. Where people hesitate:
 
 - Unrestricted Web Access: **No**. Links open one page; there is no address bar.
 - User-Generated Content, Messaging and Chat: **No**. Questions go to an AI,
   never to other people.
 - Medical or Treatment Information: **No**.
+- Social Media, Shared Location, Dating and Relationships: **No**. The last one
+  also asks about AI companions; this is not one.
+- Apple wants an AI's answers counted in the other questions too. This one
+  answers about the screen in front of you, so None stays true.
+
+## Accessibility
+
+Optional for now. Leave it empty until you have tried the app with VoiceOver
+and Larger Text yourself: a claim there has to hold.
 
 ## App Review information
 

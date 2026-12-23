@@ -14,6 +14,10 @@ final class ActionViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG
+        // Before anything asks how the AI is reached.
+        Demo.continueInExtension()
+        #endif
         view.backgroundColor = .systemBackground
 
         let stage = UIHostingController(rootView: ExtensionStage(presenter: presenter) { [weak self] in
@@ -29,9 +33,6 @@ final class ActionViewController: UIViewController {
     }
 
     private func start() async {
-        #if DEBUG
-        Demo.continueInExtension()
-        #endif
         let images = await SharedPictures.load(from: extensionContext)
         guard !images.isEmpty else {
             presenter.fail("There was no picture in what you shared. Take a screenshot and share that.")
