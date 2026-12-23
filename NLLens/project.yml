@@ -1,7 +1,8 @@
 name: NLLens
 
 options:
-  bundleIdPrefix: com.nllens
+  # No bundleIdPrefix: XcodeGen would write a bundle id into each target, where
+  # it would beat Config/NLLens.xcconfig.
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
@@ -10,6 +11,24 @@ options:
 packages:
   NLLensCore:
     path: .
+
+configFiles:
+  Debug: Config/NLLens.xcconfig
+  Release: Config/NLLens.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    CODE_SIGN_STYLE: Automatic
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  configs:
+    # OWNER_BUILD compiles in the screens for typing API keys. Builds run from
+    # Xcode have them; an archive for the App Store is a Release build and does
+    # not. See BuildSettings.isOwnerBuild.
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG OWNER_BUILD
 
 targets:
   NLLens:
@@ -20,17 +39,31 @@ targets:
     dependencies:
       - package: NLLensCore
         product: NLLensCore
+      - target: NLLensTranslate
+    entitlements:
+      path: App/Support/NLLens.entitlements
+      properties:
+        # What the app and the extension share: saved translations, history,
+        # settings, and this phone's key for the server.
+        com.apple.security.application-groups:
+          - $(APP_GROUP)
+        # Apple's proof that this is a genuine copy. Always the real service,
+        # in builds from Xcode too, so there is one kind of phone to accept.
+        com.apple.developer.devicecheck.appattest-environment: production
     info:
       path: App/Support/Info.plist
       properties:
         CFBundleDisplayName: NL Lens
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # Only HTTPS and signatures, which are exempt. Saves answering the
+        # question for every upload.
         ITSAppUsesNonExemptEncryption: false
         # Paper is the point: a letter from the Belastingdienst or a gemeente
         # form is not a screenshot, and it is exactly the Dutch someone is most
@@ -38,29 +71,127 @@ targets:
         NSCameraUsageDescription: >-
           Take a photo of a Dutch letter, form or sign to have it translated
           and explained.
-        # Declaring the app an image viewer puts it in the share sheet, so a
-        # screenshot can be sent here with no Shortcuts recipe and no Back Tap
-        # setup. A share *extension* would be slicker but needs an App Group,
-        # and App Groups need a paid developer account.
+        # Declaring the app an image viewer puts its own icon in the share
+        # sheet too, for opening a picture in the app rather than on top of
+        # what is open.
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Screenshot
+          - CFBundleTypeName: Picture
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - public.image
+        LSSupportsOpeningDocumentsInPlace: false
+        # Read by BuildSettings.
+        NLLensAppGroup: $(APP_GROUP)
+        NLLensRelayHost: $(RELAY_HOST)
+    preBuildScripts:
+      - name: Refuse a build that could not translate
+        basedOnDependencyAnalysis: false
+        script: |
+          case " $SWIFT_ACTIVE_COMPILATION_CONDITIONS " in
+            *" OWNER_BUILD "*) exit 0 ;;
+          esac
+          if [ -z "$RELAY_HOST" ]; then
+            echo "error: No server is set, so this build could not translate anything. Run ./setup.sh in the NLLens folder, then archive again."
+            exit 1
+          fi
     scheme:
-      testTargets: []
+      testTargets:
+        - NLLensTests
+        - NLLensUITests
       gatherCoverageData: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nllens.app
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1,2"
-        ENABLE_USER_SCRIPT_SANDBOXING: YES
-        SWIFT_EMIT_LOC_STRINGS: YES
-        # No App Group entitlement on purpose: an unprovisioned entitlement is
-        # the most common reason a personal build fails to sign, and the cache
-        # falls back to Application Support without one. See the README if you
-        # later add an extension that needs shared storage.
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # iPhone only: it is about what is on a phone's screen, and Back Tap is
+        # an iPhone thing. It still runs on an iPad, at iPhone size. In each
+        # target, because XcodeGen writes its own value there.
+        TARGETED_DEVICE_FAMILY: "1"
+
+  # "Translate to English" in the share sheet, over whatever app is open.
+  #
+  # The viewer is the app's own, so explaining and asking work here too. What
+  # is left out is what an extension may not or need not do.
+  NLLensTranslate:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extension
+      - path: App/Design
+      - path: App/Services
+        excludes:
+          - IncomingImageCoordinator.swift
+      - path: App/Support/BuildSettings.swift
+      - path: App/Support/Demo.swift
+      - path: App/Views
+        includes:
+          - OverlayStage.swift
+          - OverlayViewerView.swift
+          - ReadingModeView.swift
+          - ExplanationView.swift
+          - ChatView.swift
+          - RiskBanner.swift
+          - CorrectionSheet.swift
+          - TranslationProgressView.swift
+    dependencies:
+      - package: NLLensCore
+        product: NLLensCore
+    entitlements:
+      path: Extension/NLLensTranslate.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(APP_GROUP)
+    info:
+      path: Extension/Info.plist
+      properties:
+        CFBundleDisplayName: Translate to English
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ui-services
+          NSExtensionPrincipalClass: ActionViewController
+          # Over the whole screen: the translation is drawn to look like the
+          # screen it covers.
+          NSExtensionActionWantsFullScreenPresentation: true
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+        NLLensAppGroup: $(APP_GROUP)
+        NLLensRelayHost: $(RELAY_HOST)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).translate
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ActionIcon
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  # Run in a simulator by the build workflow: what only a real iPhone system
+  # can answer, and the whole app from the outside.
+  NLLensTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: NLLens
+      - package: NLLensCore
+        product: NLLensCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).tests
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+
+  NLLensUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: AppUITests
+    dependencies:
+      - target: NLLens
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES

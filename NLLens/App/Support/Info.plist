@@ -10,7 +10,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Screenshot</string>
+			<string>Picture</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -32,11 +32,19 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+	<key>NLLensAppGroup</key>
+	<string>$(APP_GROUP)</string>
+	<key>NLLensRelayHost</key>
+	<string>$(RELAY_HOST)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo of a Dutch letter, form or sign to have it translated and explained.</string>
 	<key>UILaunchScreen</key>

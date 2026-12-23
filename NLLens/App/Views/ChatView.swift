@@ -225,7 +225,7 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: Theme.Space.s) {
-            modelBar
+            if session.choosesModels { modelBar }
             inputRow
         }
         .padding(.horizontal, Theme.Space.page)

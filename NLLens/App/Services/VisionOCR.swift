@@ -42,6 +42,43 @@ public enum VisionOCR {
     public static let minimumConfidence: Float = 0
 
     public static func recognize(cgImage: CGImage) throws -> [TextBlock] {
+        var blocks: [TextBlock] = []
+
+        for observation in try lines(in: cgImage) {
+            guard let candidate = observation.topCandidates(1).first else { continue }
+            if minimumConfidence > 0, candidate.confidence < minimumConfidence {
+                continue
+            }
+
+            let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+
+            blocks.append(TextBlock(
+                id: blocks.count,
+                text: text,
+                box: normalizedTopLeftBox(from: observation.boundingBox),
+                confidence: Double(candidate.confidence)
+            ))
+        }
+        return blocks
+    }
+
+    /// Where personal details are in a picture, so they can be covered.
+    public static func personalDetails(
+        in cgImage: CGImage, policy: Redactor.Policy
+    ) throws -> [(kind: RedactionSpan.Kind, box: BoundingBox)] {
+        try lines(in: cgImage).flatMap { line -> [(kind: RedactionSpan.Kind, box: BoundingBox)] in
+            guard let candidate = line.topCandidates(1).first else { return [] }
+            return Redactor.lookalikes(in: candidate.string, policy: policy).map { found in
+                // Vision can say where part of a line is. When it cannot, the
+                // whole line is covered: too much rather than too little.
+                let part = (try? candidate.boundingBox(for: found.range))?.boundingBox
+                return (found.kind, normalizedTopLeftBox(from: part ?? line.boundingBox))
+            }
+        }
+    }
+
+    private static func lines(in cgImage: CGImage) throws -> [VNRecognizedTextObservation] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
 
@@ -61,28 +98,7 @@ public enum VisionOCR {
             throw Failure.recognitionFailed(error.localizedDescription)
         }
 
-        guard let observations = request.results else { return [] }
-
-        var blocks: [TextBlock] = []
-        blocks.reserveCapacity(observations.count)
-
-        for observation in observations {
-            guard let candidate = observation.topCandidates(1).first else { continue }
-            if minimumConfidence > 0, candidate.confidence < minimumConfidence {
-                continue
-            }
-
-            let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { continue }
-
-            blocks.append(TextBlock(
-                id: blocks.count,
-                text: text,
-                box: normalizedTopLeftBox(from: observation.boundingBox),
-                confidence: Double(candidate.confidence)
-            ))
-        }
-        return blocks
+        return request.results ?? []
     }
 
     /// Converts Vision's bottom-left-origin normalized rect to the top-left

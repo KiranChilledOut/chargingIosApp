@@ -2,6 +2,13 @@ import SwiftUI
 
 @main
 struct NLLensApp: App {
+
+    init() {
+        #if DEBUG
+        Demo.prepareIfAsked()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -11,7 +18,8 @@ struct NLLensApp: App {
 
 struct RootView: View {
     @State private var selection = Tab.screen
-    @StateObject private var presenter = OverlayPresenter.shared
+    @State private var asking = AppEnvironment.shared.needsChoice
+    @ObservedObject private var presenter = OverlayPresenter.shared
 
     enum Tab: Hashable {
         case screen, history, write, glossary, settings
@@ -39,32 +47,31 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
-        // Presented when the full-size intent hands over a freshly translated
-        // screen. Sits on the TabView so it covers whichever tab is showing.
+        // Sits on the TabView so it covers whichever tab is showing.
         .fullScreenCover(isPresented: isPresentingOverlay) {
-            if let snapshot = presenter.pending {
-                OverlayViewerView(snapshot: snapshot) {
-                    presenter.dismiss()
-                }
-            } else if let progress = presenter.progress {
-                // Same cover, so progress swaps straight into the result
-                // rather than one sheet dismissing and another appearing.
-                TranslationProgressView(progress: progress)
-            } else if let failure = presenter.failure {
-                TranslationFailureView(message: failure) {
-                    presenter.dismiss()
-                }
-            }
+            OverlayStage(presenter: presenter) { presenter.dismiss() }
         }
-        // Screenshots shared into the app from the system share sheet. This is
-        // the path that needs no setup at all.
+        // Screenshots opened in the app from the system share sheet.
         .onOpenURL { url in
             IncomingImageCoordinator.shared.handle(url: url)
         }
-        // Nebius retires models every month or two, without rerouting them.
-        // Once a day the account's list is read and a vanished model swapped
-        // for its successor, before a translation meets the error.
+        .background {
+            // On a view of its own: two covers on one view cancel each other.
+            Color.clear.fullScreenCover(isPresented: $asking) {
+                WelcomeView {
+                    asking = false
+                    guard let images = presenter.waiting else { return }
+                    presenter.waiting = nil
+                    Task { await TranslationRun.start(images) }
+                }
+            }
+        }
         .task {
+            AppEnvironment.shared.introducePhone()
+            // Nebius retires models every month or two, without rerouting
+            // them. With a key of your own, the account's list is read once a
+            // day and a vanished model swapped for its successor. Without one
+            // the server does this for everybody.
             await ModelCatalog.shared.checkDaily()
         }
     }

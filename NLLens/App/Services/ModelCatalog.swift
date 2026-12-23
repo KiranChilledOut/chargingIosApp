@@ -31,10 +31,8 @@ final class ModelCatalog: ObservableObject {
     }
 
     func refresh() async {
-        guard AppEnvironment.shared.hasAPIKey else {
-            errorMessage = "Add a Nebius key in Settings first."
-            return
-        }
+        // Through the server there is no list: it decides which models answer.
+        guard AppEnvironment.shared.choosesModels else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -60,7 +58,7 @@ final class ModelCatalog: ObservableObject {
     func checkDaily(now: Date = Date()) async -> [ModelSwap] {
         let environment = AppEnvironment.shared
         if let checked = environment.modelsCheckedAt, now.timeIntervalSince(checked) < 20 * 3600 { return [] }
-        guard environment.hasAPIKey, environment.settings.cloudEnabled else { return [] }
+        guard environment.choosesModels, environment.usesCloudAI else { return [] }
         await refresh()
         // A failed listing says nothing about any model.
         guard errorMessage == nil, !models.isEmpty else { return [] }
@@ -83,7 +81,7 @@ final class ModelCatalog: ObservableObject {
     // MARK: - Cache
 
     private var defaults: UserDefaults {
-        UserDefaults(suiteName: AppEnvironment.appGroupIdentifier) ?? .standard
+        BuildSettings.appGroup.flatMap { UserDefaults(suiteName: $0) } ?? .standard
     }
 
     private func cached() -> [ModelInfo] {

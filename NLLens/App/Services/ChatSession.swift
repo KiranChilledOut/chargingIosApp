@@ -53,13 +53,17 @@ final class ChatSession: ObservableObject {
     /// True while a lookup may be running, so the wait can be explained rather
     /// than just being longer than usual.
     var isSearching: Bool {
-        isAnswering && environment.hasSearchKey
+        isAnswering && environment.canSearch
             && (forceSearch || deepResearch || environment.settings.webSearchEnabled)
     }
 
     /// Whether digging deeper is available at all. Without a search key there
     /// is nothing for a loop to do that one call does not already do.
-    var canResearch: Bool { environment.hasSearchKey }
+    var canResearch: Bool { environment.canSearch }
+
+    /// Whether to offer a choice of model at all. With the server in between
+    /// it decides, and its names for them mean nothing to anyone.
+    var choosesModels: Bool { environment.choosesModels }
 
     /// The model this conversation will actually use.
     var activeModel: String { modelOverride ?? environment.textModel }
@@ -108,6 +112,11 @@ final class ChatSession: ObservableObject {
     func send(_ text: String) async {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isAnswering else { return }
+        if let obstacle = environment.obstacle {
+            draft = question
+            errorMessage = obstacle
+            return
+        }
 
         draft = ""
         errorMessage = nil
@@ -135,7 +144,7 @@ final class ChatSession: ObservableObject {
                 if !answer.sources.isEmpty { sources[id] = answer.sources }
                 notes[id] = answer.searchStatus.note
                 if !answer.steps.isEmpty { steps[id] = answer.steps }
-                if let note = Self.fallbackNote(for: answer) { fallbackNotes[id] = note }
+                if choosesModels, let note = Self.fallbackNote(for: answer) { fallbackNotes[id] = note }
             }
             // One-shot, like the paperclip in a mail client: forcing a lookup
             // is a decision about this question, not about the conversation.
@@ -148,7 +157,7 @@ final class ChatSession: ObservableObject {
             // looking answered, and put it back in the field so it is not lost.
             conversation.removeLast()
             draft = question
-            errorMessage = Self.message(for: error)
+            errorMessage = FailureText.describe(error)
         }
     }
 
@@ -165,13 +174,5 @@ final class ChatSession: ObservableObject {
     func retry() async {
         guard !draft.isEmpty else { return }
         await send(draft)
-    }
-
-    private static func message(for error: Error) -> String {
-        if let error = error as? NebiusError { return error.userMessage }
-        if case PipelineError.cloudDisabled = error {
-            return "Cloud is off. Turn it on in Settings to ask questions."
-        }
-        return error.localizedDescription
     }
 }

@@ -1,0 +1,154 @@
+import CryptoKit
+import NLLensCore
+import Security
+import UIKit
+import XCTest
+@testable import NLLens
+
+/// What only a real iPhone system can answer: does the masking work on pixels,
+/// does the key sign, and can the extension reach what the app keeps.
+final class PictureTests: XCTestCase {
+
+    private func example() throws -> UIImage { try XCTUnwrap(UIImage(named: "Example")) }
+
+    private func read(_ image: UIImage) throws -> String {
+        try VisionOCR.recognize(cgImage: XCTUnwrap(image.cgImage)).map(\.text).joined(separator: "\n")
+    }
+
+    func testPersonalDetailsAreCoveredInThePictureThatIsSent() throws {
+        let original = try read(example())
+        XCTAssertTrue(original.contains("0417"), "the example shows an account number:\n\(original)")
+
+        let sent = try Picture.forAI(example(), policy: .standard)
+        let picture = try XCTUnwrap(Data(base64Encoded: sent).flatMap(UIImage.init(data:)))
+        let text = try read(picture)
+
+        for part in ["NL91", "ABNA", "0417", "1643"] { XCTAssertFalse(text.contains(part), "\(part) still shows:\n\(text)") }
+        XCTAssertTrue(text.contains("IBAN"), "it says what was there:\n\(text)")
+        for rest in ["Akkoord", "176,00", "contract"] { XCTAssertTrue(text.contains(rest), "\(rest) was covered too:\n\(text)") }
+        XCTAssertLessThanOrEqual(max(picture.size.width, picture.size.height), 2000)
+        attach(picture, "what is sent")
+    }
+
+    func testAPhotoLyingOnItsSideIsTurnedBeforeItIsRead() throws {
+        // As a camera stores a portrait photo: sideways, with a note.
+        let upright = try example()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: upright.size.height, height: upright.size.width)
+        let sideways = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            context.cgContext.translateBy(x: 0, y: size.height)
+            context.cgContext.rotate(by: -.pi / 2)
+            upright.draw(at: .zero)
+        }
+        let photo = UIImage(cgImage: try XCTUnwrap(sideways.cgImage), scale: 1, orientation: .right)
+
+        let turned = Picture.upright(photo)
+
+        XCTAssertEqual(turned.imageOrientation, .up)
+        XCTAssertEqual(turned.size, upright.size)
+        XCTAssertTrue(try read(turned).contains("Akkoord"))
+
+        // The same for one that arrives as a file, with the note inside it.
+        let file = try XCTUnwrap(photo.jpegData(compressionQuality: 0.9))
+        let loaded = try XCTUnwrap(Picture.load(file))
+        XCTAssertEqual(loaded.size, upright.size)
+        XCTAssertTrue(try read(loaded).contains("Akkoord"))
+    }
+
+    func testALargePhotoIsMadeSmaller() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 6000, height: 4000), format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 6000, height: 4000))
+        }
+        XCTAssertEqual(Picture.upright(large).size, CGSize(width: 4096, height: 2731))
+    }
+
+    private func attach(_ image: UIImage, _ name: String) {
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
+final class PhoneKeyTests: XCTestCase {
+
+    func testTheKeySignsTheWayTheServerChecks() throws {
+        let phone = ThisPhone.shared
+        let message = Data("nllens-v1\nPOST\n/v1/search".utf8)
+        let point = try phone.publicKey()
+        XCTAssertEqual(point.count, 65)
+
+        let signature = try phone.signature(for: message)
+        XCTAssertEqual(signature.count, 64)
+        XCTAssertTrue(try P256.Signing.PublicKey(x963Representation: point).isValidSignature(
+            P256.Signing.ECDSASignature(rawRepresentation: signature), for: message
+        ))
+        XCTAssertEqual(try phone.publicKey(), point, "the same key every time")
+    }
+
+    func testTheKeyIsWhereTheExtensionCanReachIt() throws {
+        _ = try ThisPhone.shared.publicKey()
+        let group = try XCTUnwrap(BuildSettings.appGroup)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.nllens.keys",
+            kSecAttrAccount as String: Keychain.Item.phoneKey.rawValue,
+            kSecAttrAccessGroup as String: group,
+        ]
+        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, nil), errSecSuccess)
+    }
+
+    func testOfTwoWhoComeFirstBothGoOnWithOneKey() throws {
+        _ = try ThisPhone.shared.publicKey()
+        let kept = try XCTUnwrap(Keychain.data(for: .phoneKey))
+        XCTAssertEqual(Keychain.dataOnce(Data("another".utf8), for: .phoneKey), kept)
+        XCTAssertEqual(Keychain.data(for: .phoneKey), kept)
+    }
+}
+
+final class SharingTests: XCTestCase {
+
+    func testHistoryAndSettingsAreInTheSharedFolder() throws {
+        let group = try XCTUnwrap(BuildSettings.appGroup)
+        let shared = try XCTUnwrap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group))
+        XCTAssertEqual(AppEnvironment.containerURL(), shared)
+    }
+
+    func testTheExtensionIsInsideTheAppAndMatchesIt() throws {
+        let folder = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+        let bundle = try XCTUnwrap(Bundle(url: folder.appendingPathComponent("NLLensTranslate.appex")))
+        let app = try XCTUnwrap(Bundle.main.infoDictionary)
+        let info = try XCTUnwrap(bundle.infoDictionary)
+
+        XCTAssertEqual(bundle.bundleIdentifier, Bundle.main.bundleIdentifier.map { $0 + ".translate" })
+        for key in ["CFBundleShortVersionString", "CFBundleVersion", "NLLensAppGroup"] {
+            XCTAssertEqual(info[key] as? String, app[key] as? String, key)
+        }
+        XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Translate to English")
+    }
+
+    /// Nothing may be sent before someone has agreed to it, whatever else is
+    /// set up.
+    func testNothingCanBeSentWithoutAYes() async throws {
+        let environment = AppEnvironment.shared
+        defer { environment.choose(cloudAI: true) }
+
+        environment.choose(cloudAI: false)
+        environment.settings.cloudEnabled = true
+        XCTAssertFalse(environment.usesCloudAI)
+        XCTAssertNotNil(environment.obstacle)
+        XCTAssertTrue(environment.needsChoice)
+
+        let block = TextBlock(id: 0, text: "Nooit eerder vertaald \(UUID())", box: BoundingBox(x: 0, y: 0, width: 1, height: 0.1), confidence: 1)
+        do {
+            _ = try await environment.pipeline().translate(blocks: [block])
+            XCTFail("it was sent")
+        } catch {
+            XCTAssertEqual(error as? PipelineError, .cloudDisabled)
+        }
+    }
+}

@@ -1,0 +1,164 @@
+import XCTest
+
+/// The app from the outside, in a simulator, with written-down answers in
+/// place of the AI (`-demo`). Each step leaves a picture; the App Store ones
+/// are made from these.
+final class FlowTests: XCTestCase {
+
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    // MARK: - First launch
+
+    @MainActor
+    func testItAsksBeforeAnythingIsSent() {
+        let app = launch("-ask")
+        wait(for: app.staticTexts["Dutch screens and letters, in English"], 30)
+        picture("01-welcome")
+
+        app.buttons["Continue"].tap()
+        wait(for: app.staticTexts["May NL Lens use cloud AI?"])
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Nebius'")).firstMatch.exists,
+                      "who receives it is named before the question is answered")
+        picture("02-choice")
+
+        app.buttons["Allow cloud AI"].tap()
+        wait(for: app.buttons["Try an example"])
+        picture("03-start")
+    }
+
+    @MainActor
+    func testNoIsARealAnswer() {
+        let app = launch("-ask")
+        wait(for: app.buttons["Continue"], 30)
+        app.buttons["Continue"].tap()
+        wait(for: app.buttons["No, only on this iPhone"])
+        app.buttons["No, only on this iPhone"].tap()
+        wait(for: app.buttons["Try an example"])
+
+        app.buttons["Try an example"].tap()
+        // A simulator has no translator of Apple's, so this ends in the advice
+        // someone without the languages gets. What matters is that it does not
+        // send anything, or hang.
+        wait(for: app.buttons["Close"], 60)
+        picture("04-on-this-iphone")
+    }
+
+    // MARK: - A picture, and everything about it
+
+    @MainActor
+    func testFromPictureToAnswer() {
+        let app = launch()
+        wait(for: app.buttons["Try an example"], 30)
+        app.buttons["Try an example"].tap()
+
+        wait(for: app.buttons["Read as text"], 60)
+        picture("05-overlay-with-controls")
+        // The controls fade so that it looks like the screen it replaces.
+        XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
+        picture("06-overlay")
+
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)).tap()
+        wait(for: app.buttons["Read as text"])
+        app.buttons["Read as text"].tap()
+        wait(for: app.staticTexts["Your monthly payment is going up"])
+        picture("07-reading")
+
+        app.buttons["Explain this screen"].tap()
+        wait(for: app.staticTexts["Watch out"], 40)
+        picture("08-explain")
+
+        app.buttons["Ask about this screen"].tap()
+        let field = app.textFields["Ask a question"].exists ? app.textFields["Ask a question"] : app.textViews["Ask a question"]
+        wait(for: field)
+        field.tap()
+        field.typeText("Do I have to accept this?")
+        app.buttons["Send"].tap()
+        wait(for: app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'untick the box'")).firstMatch, 40)
+        picture("09-chat")
+
+        app.buttons["Close"].tap()
+        app.tabBars.buttons["History"].tap()
+        wait(for: app.staticTexts["History"])
+        picture("10-history")
+    }
+
+    @MainActor
+    func testSettingsAndWriting() {
+        let app = launch()
+        wait(for: app.tabBars.buttons["Settings"], 30)
+        app.tabBars.buttons["Settings"].tap()
+        wait(for: app.switches["Cloud AI"])
+        wait(for: app.staticTexts["Today's free AI"])
+        picture("11-settings")
+
+        app.tabBars.buttons["Write"].tap()
+        let field = app.textFields["What do you want to say?"].exists ? app.textFields["What do you want to say?"] : app.textViews["What do you want to say?"]
+        wait(for: field)
+        field.tap()
+        field.typeText("I don't agree with the new amount. Could you lower it to 155 euros?")
+        app.buttons["Translate to Dutch"].tap()
+        wait(for: app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'termijnbedrag'")).firstMatch, 30)
+        picture("12-write")
+    }
+
+    // MARK: - On top of another app
+
+    /// The real share sheet, starting the real extension in its own process.
+    @MainActor
+    func testTranslateToEnglishFromTheShareSheet() {
+        let app = launch()
+        wait(for: app.tabBars.buttons["Settings"], 30)
+        app.tabBars.buttons["Settings"].tap()
+        let developer = app.buttons["Developer"]
+        for _ in 0..<8 where !developer.isHittable { app.swipeUp() }
+        developer.tap()
+        wait(for: app.buttons["Share the example picture"])
+        app.buttons["Share the example picture"].tap()
+
+        let action = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == 'Translate to English'")
+        ).firstMatch
+        if !action.waitForExistence(timeout: 20) { app.swipeUp() }
+        picture("13-share-sheet")
+        wait(for: action, 10)
+        action.tap()
+
+        wait(for: app.buttons["Read as text"], 60)
+        picture("14-on-top")
+        app.buttons["Explain this screen"].tap()
+        wait(for: app.staticTexts["Watch out"], 40)
+        picture("15-explained-on-top")
+
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
+        picture("16-back-where-it-was")
+    }
+
+    // MARK: -
+
+    @MainActor
+    private func launch(_ arguments: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"] + arguments
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func wait(for element: XCUIElement, _ seconds: TimeInterval = 15, line: UInt = #line) {
+        if element.waitForExistence(timeout: seconds) { return }
+        picture("failed-line-\(line)")
+        XCTFail("waited \(Int(seconds)) s for \(element)", line: line)
+    }
+
+    @MainActor
+    private func picture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

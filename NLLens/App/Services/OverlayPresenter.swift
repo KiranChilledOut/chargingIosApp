@@ -2,14 +2,14 @@ import SwiftUI
 import Combine
 import NLLensCore
 
-/// Carries a freshly translated screen from the intent to the full-screen
-/// viewer.
+/// What is on the full-screen stage: a translated screen, the wait for one, or
+/// why there is none.
 ///
 /// An App Intent runs inside the app's own process, so a shared object is
 /// enough — no URL scheme, no launch argument. It publishes rather than
-/// storing a flag because the intent may finish either before or after the
+/// storing a flag because the work may finish either before or after the
 /// SwiftUI scene exists; publishing means the view reacts whenever the value
-/// lands, in either order.
+/// lands, in either order. The share-sheet extension has one of its own.
 ///
 /// The type itself is not `@MainActor` — that would make even reading
 /// `.shared` from a `View`'s property initializer an isolation question. The
@@ -18,7 +18,7 @@ final class OverlayPresenter: ObservableObject {
 
     static let shared = OverlayPresenter()
 
-    /// How far through a multi-capture run we are.
+    /// How far through a run we are.
     struct Progress: Equatable {
         var completed: Int
         var total: Int
@@ -28,54 +28,80 @@ final class OverlayPresenter: ObservableObject {
         }
     }
 
-    /// Non-nil while a translated screen is waiting to be shown full screen.
-    @Published var pending: LastResultStore.Snapshot?
+    /// Which run a result belongs to. Closing the stage ends the run, so an
+    /// answer that arrives after someone gave up does not jump back up.
+    typealias Run = UUID
 
-    /// Non-nil while a batch is still being translated. The app is already in
-    /// the foreground by then — `openAppWhenRun` brings it forward before the
-    /// work starts — so without this it would sit on a blank tab for several
-    /// seconds looking broken.
-    @Published var progress: Progress?
+    @Published private(set) var pending: LastResultStore.Snapshot?
+    @Published private(set) var progress: Progress?
+    @Published private(set) var failure: String?
+    /// Pictures for Apple's translator, which only works from a view.
+    @Published private(set) var onDevice: [UIImage]?
+    /// Pictures that arrived before the first-launch choice was made.
+    @Published var waiting: [UIImage]?
 
-    /// Set when a share-sheet translation failed. The intent paths report
-    /// errors through their dialog; this one has no dialog to speak through.
-    @Published var failure: String?
+    private var current: Run?
 
-    private init() {}
+    /// True while there is anything on the stage.
+    var isActive: Bool { pending != nil || progress != nil || failure != nil || onDevice != nil }
 
     @MainActor
-    func present(_ snapshot: LastResultStore.Snapshot) {
-        progress = nil
-        failure = nil
+    func begin(total: Int) -> Run {
+        clear()
+        let run = Run()
+        current = run
+        progress = Progress(completed: 0, total: max(total, 1))
+        return run
+    }
+
+    @MainActor
+    func report(completed: Int, run: Run) {
+        guard run == current, progress != nil else { return }
+        progress?.completed = completed
+    }
+
+    @MainActor
+    func present(_ snapshot: LastResultStore.Snapshot, run: Run) {
+        guard run == current else { return }
+        clear()
+        current = run
         pending = snapshot
     }
 
     @MainActor
-    func dismiss() {
+    func translateOnDevice(_ images: [UIImage], run: Run) {
+        guard run == current else { return }
+        onDevice = images
+    }
+
+    /// From Apple's translator, whose view knows nothing of runs. If the stage
+    /// was closed the view is gone, and so is the call.
+    @MainActor
+    func finishOnDevice(_ result: Result<LastResultStore.Snapshot, Error>, message: (Error) -> String) {
+        guard onDevice != nil, let current else { return }
+        switch result {
+        case .success(let snapshot): present(snapshot, run: current)
+        case .failure(let error): fail(message(error), run: current)
+        }
+    }
+
+    /// Without a run, for what goes wrong before one starts.
+    @MainActor
+    func fail(_ message: String, run: Run? = nil) {
+        guard run == nil || run == current else { return }
+        clear()
+        failure = message
+    }
+
+    @MainActor
+    func dismiss() { clear() }
+
+    @MainActor
+    private func clear() {
+        current = nil
         pending = nil
         progress = nil
         failure = nil
-    }
-
-    /// True while a result, a progress indicator, or an error should be shown.
-    var isActive: Bool { pending != nil || progress != nil || failure != nil }
-
-    /// Entry points for the intent, which is not already on the main actor.
-    static func presentFromBackground(_ snapshot: LastResultStore.Snapshot) {
-        Task { @MainActor in
-            shared.present(snapshot)
-        }
-    }
-
-    static func reportProgress(completed: Int, total: Int) {
-        Task { @MainActor in
-            shared.progress = Progress(completed: completed, total: total)
-        }
-    }
-
-    static func clearProgress() {
-        Task { @MainActor in
-            shared.progress = nil
-        }
+        onDevice = nil
     }
 }

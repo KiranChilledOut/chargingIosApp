@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face{font-family:I;src:url(node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2);font-weight:100 900}
+*{box-sizing:border-box;margin:0}
+body{width:402px;height:874px;background:#f3f5f4;font:16px/1.42 I;color:#16211c;position:relative;overflow:hidden}
+.status{height:62px;background:#0f6b4f;color:#fff;display:flex;justify-content:space-between;align-items:flex-end;padding:0 34px 11px;font-weight:600;font-size:17px}
+.bat{display:flex;gap:6px;align-items:center}.bat i{display:block;width:25px;height:12px;border:1.5px solid #fff;border-radius:4px;position:relative}.bat i:before{content:"";position:absolute;inset:1.5px 6px 1.5px 1.5px;background:#fff;border-radius:1.5px}
+header{background:#0f6b4f;color:#fff;padding:6px 20px 18px}
+header b{display:block;font-size:22px;font-weight:700;letter-spacing:-.2px}header span{opacity:.86;font-size:14px}
+main{padding:20px}
+h1{font-size:25px;line-height:1.2;letter-spacing:-.4px;font-weight:700;margin-bottom:10px}
+p{margin-bottom:14px}
+.card{background:#fff;border-radius:16px;padding:4px 16px;margin-bottom:16px;box-shadow:0 1px 2px #0001}
+.row{display:flex;justify-content:space-between;padding:13px 0;border-bottom:1px solid #e6ebe8;font-size:15.5px}.row:last-child{border:0}.row b{font-weight:650}
+.check{display:flex;gap:12px;align-items:flex-start;margin-bottom:18px;font-size:15.5px}.check i{flex:none;width:24px;height:24px;border-radius:7px;background:#0f6b4f;position:relative;margin-top:1px}.check i:after{content:"";position:absolute;left:8.5px;top:4px;width:6px;height:11px;border:solid #fff;border-width:0 2.6px 2.6px 0;transform:rotate(43deg)}
+.btn{display:block;text-align:center;border-radius:14px;padding:14px;font-weight:650;font-size:17px;margin-bottom:10px}.a{background:#0f6b4f;color:#fff}.b{background:#dfeae5;color:#0f5a43}
+nav{position:absolute;left:0;right:0;bottom:0;height:80px;background:#fff;border-top:1px solid #dfe5e2;display:flex;justify-content:space-around;padding-top:12px;font-size:12px;color:#66736d}
+nav div{text-align:center}nav i{display:block;width:22px;height:22px;border-radius:7px;background:#c4cfca;margin:0 auto 5px}nav .on{color:#0f6b4f;font-weight:600}nav .on i{background:#0f6b4f}
+</style>
+<div class="status"><span>9:41</span><span class="bat"><i></i></span></div>
+<header><b>Voorbeeld Energie</b><span>Berichten</span></header>
+<main>
+<h1>Uw termijnbedrag gaat omhoog</h1>
+<p>U heeft meer stroom gebruikt dan verwacht. Daarom verhogen wij uw maandbedrag vanaf 1 februari 2027.</p>
+<div class="card">
+<div class="row"><span>Huidig bedrag</span><b>€ 148,00</b></div>
+<div class="row"><span>Nieuw bedrag</span><b>€ 176,00</b></div>
+<div class="row"><span>Rekening</span><b>NL91 ABNA 0417 1643 00</b></div>
+</div>
+<p>Niet mee eens? Laat het ons weten voor 15 januari 2027.</p>
+<div class="check"><i></i><span>Ja, verleng mijn contract automatisch met één jaar</span></div>
+<div class="btn a">Akkoord</div>
+<div class="btn b">Bedrag aanpassen</div>
+</main>
+<nav><div class="on"><i></i>Berichten</div><div><i></i>Verbruik</div><div><i></i>Facturen</div><div><i></i>Contact</div></nav>

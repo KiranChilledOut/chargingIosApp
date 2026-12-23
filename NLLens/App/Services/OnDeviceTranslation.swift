@@ -2,111 +2,70 @@ import SwiftUI
 import Translation
 import NLLensCore
 
-/// Apple's on-device Dutch→English translation, used when the cloud is off.
+/// Translates with Apple's own translator, for when nothing may leave the
+/// phone.
 ///
-/// It is worse than the model path — no OCR repair, no context, no register —
-/// but it is free, offline, and nothing leaves the phone, which is the right
-/// trade for a banking or health screen. Apple's API is SwiftUI-only, so this
-/// is a view rather than a service, and it cannot run inside the background
-/// App Intent: cloud-off translation happens here, in the app.
-@available(iOS 18.0, *)
-struct OnDeviceTranslationView: View {
+/// A view, because Apple hands its translator to a view on screen and to
+/// nothing else. That has an upside: the first time, iOS itself offers to
+/// download Dutch.
+struct OnDeviceRunView: View {
 
-    let blocks: [TextBlock]
-    let onFinished: ([TranslatedBlock]) -> Void
+    let images: [UIImage]
+    @ObservedObject var presenter: OverlayPresenter
+    var onClose: () -> Void
 
     @State private var configuration: TranslationSession.Configuration?
-    @State private var status: Status = .idle
-
-    enum Status: Equatable {
-        case idle
-        case working
-        case failed(String)
-        case done(Int)
-    }
+    @State private var completed = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                start()
-            } label: {
-                HStack {
-                    Label("Translate on device", systemImage: "iphone")
-                    Spacer()
-                    if status == .working { ProgressView() }
-                }
-            }
-            .disabled(status == .working || blocks.isEmpty)
-
-            switch status {
-            case .failed(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            case .done(let count):
-                Label("Translated \(count) items on device", systemImage: "checkmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            case .idle:
-                Text("Nothing leaves your phone. Quality is lower than the cloud model, and OCR errors are not repaired.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            case .working:
-                EmptyView()
-            }
-        }
-        .translationTask(configuration) { session in
-            await run(session: session)
-        }
-    }
-
-    private func start() {
-        status = .working
-        let language = TranslationSession.Configuration(
-            source: Locale.Language(identifier: "nl"),
-            target: Locale.Language(identifier: "en")
+        TranslationProgressView(
+            progress: .init(completed: completed, total: images.count),
+            note: "On this iPhone. Nothing is sent.",
+            onClose: onClose
         )
-        // Re-assigning the configuration is what re-triggers `translationTask`.
-        configuration = nil
-        configuration = language
-    }
-
-    private func run(session: TranslationSession) async {
-        do {
-            let requests = blocks.map {
-                TranslationSession.Request(
-                    sourceText: $0.text, clientIdentifier: String($0.id)
-                )
-            }
-            let boxesByID = Dictionary(
-                blocks.map { ($0.id, $0.box) }, uniquingKeysWith: { first, _ in first }
-            )
-            let sourceByID = Dictionary(
-                blocks.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first }
-            )
-
-            var translated: [TranslatedBlock] = []
-            for try await response in session.translate(batch: requests) {
-                guard let identifier = response.clientIdentifier,
-                      let id = Int(identifier),
-                      let box = boxesByID[id] else { continue }
-
-                translated.append(TranslatedBlock(
-                    id: id,
-                    sourceText: sourceByID[id] ?? response.sourceText,
-                    translatedText: response.targetText,
-                    box: box
-                ))
-            }
-
-            translated.sort { $0.id < $1.id }
-            status = .done(translated.count)
-            onFinished(translated)
-        } catch {
-            // The most common cause is the nl→en pack not being downloaded.
-            status = .failed(
-                "On-device translation unavailable. Download Dutch in Settings › Apps › Translate › Downloaded Languages."
+        .translationTask(configuration) { session in
+            await run(session)
+        }
+        .onAppear {
+            configuration = TranslationSession.Configuration(
+                source: Locale.Language(identifier: "nl"), target: Locale.Language(identifier: "en")
             )
         }
+    }
+
+    private func run(_ session: TranslationSession) async {
+        do {
+            let snapshot = try await ScreenTranslator.translateOnDevice(images: images) { blocks in
+                try await Self.translate(blocks, with: session)
+            } onProgress: { done in
+                completed = done
+            }
+            presenter.finishOnDevice(.success(snapshot), message: Self.message)
+        } catch {
+            presenter.finishOnDevice(.failure(error), message: Self.message)
+        }
+    }
+
+    private static func translate(
+        _ blocks: [TextBlock], with session: TranslationSession
+    ) async throws -> [TranslatedBlock] {
+        guard !blocks.isEmpty else { return [] }
+        let byID = Dictionary(blocks.map { (String($0.id), $0) }, uniquingKeysWith: { first, _ in first })
+        let requests = blocks.map {
+            TranslationSession.Request(sourceText: $0.text, clientIdentifier: String($0.id))
+        }
+        return try await session.translations(from: requests).compactMap { response in
+            guard let block = response.clientIdentifier.flatMap({ byID[$0] }) else { return nil }
+            return TranslatedBlock(
+                id: block.id, sourceText: block.text, translatedText: response.targetText, box: block.box
+            )
+        }
+    }
+
+    private static func message(for error: Error) -> String {
+        if let error = error as? ScreenTranslator.Failure, let text = error.errorDescription { return text }
+        // By far the most common reason, and the only one with a remedy.
+        return "Your iPhone needs Dutch and English to translate without the internet. "
+            + "Download both in Settings › Apps › Translate › Downloaded Languages, then try again."
     }
 }

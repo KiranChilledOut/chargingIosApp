@@ -1,54 +1,74 @@
 import SwiftUI
 
-/// Shown while a multi-capture batch translates.
+/// The wait for a translation.
 struct TranslationProgressView: View {
     let progress: OverlayPresenter.Progress
+    var note: String?
+    var onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 20) {
-            ProgressView(value: progress.fraction)
-                .progressViewStyle(.linear)
-                .frame(maxWidth: 220)
+        VStack(spacing: Theme.Space.xl) {
+            // One screen has nothing to count, and a bar that sits at zero
+            // looks stuck.
+            if progress.total <= 1 {
+                ProgressView()
+                    .controlSize(.large)
+            } else {
+                ProgressView(value: progress.fraction)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 220)
+            }
 
-            Text(
-                progress.total <= 1
-                    ? "Translating…"
-                    : "Translating screen \(min(progress.completed + 1, progress.total)) of \(progress.total)"
-            )
+            VStack(spacing: Theme.Space.s) {
+                Text(
+                    progress.total <= 1
+                        ? "Translating…"
+                        : "Translating screen \(min(progress.completed + 1, progress.total)) of \(progress.total)"
+                )
                 .font(.callout)
-                .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .contentTransition(.numericText())
+
+                if let note {
+                    Text(note)
+                        .font(Theme.Typeface.detail)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Button("Cancel", action: onClose)
+                .font(.callout)
         }
-        .padding(32)
+        .multilineTextAlignment(.center)
+        .padding(Theme.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
-        .animation(.easeInOut, value: progress)
+        .background(Theme.Palette.page)
+        .animation(Theme.Motion.quick, value: progress)
     }
 }
 
-/// Shown when a share-sheet translation fails, which has no intent dialog to
-/// report through.
+/// Why there is no translation, and what can be done about it.
 struct TranslationFailureView: View {
     let message: String
     var onDismiss: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: Theme.Space.xl) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.largeTitle)
                 .foregroundStyle(.orange)
+                .accessibilityHidden(true)
 
             Text(message)
                 .font(.callout)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 32)
+                .fixedSize(horizontal: false, vertical: true)
 
             Button("Close", action: onDismiss)
                 .buttonStyle(.borderedProminent)
         }
+        .padding(Theme.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
+        .background(Theme.Palette.page)
     }
 }

@@ -9,3 +9,13 @@ xcuserdata/
 # Standalone workspaces only. The project.xcworkspace *inside* NLLens.xcodeproj
 # must be committed — without it Xcode cannot resolve the local Swift package.
 /*.xcworkspace/
+
+# Your Apple team, bundle id and server address, and the server's own settings.
+# Nothing here is a key: those are only ever typed into the terminal and go
+# straight to Cloudflare.
+Config/Local.xcconfig
+server/wrangler.local.toml
+server/setup.local.json
+server/node_modules/
+server/.wrangler/
+node_modules/

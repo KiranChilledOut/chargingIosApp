@@ -4,9 +4,9 @@ import NLLensCore
 
 /// The one path from screenshot to rendered overlay.
 ///
-/// Shared by the App Intent and the in-app picker so the two cannot drift —
-/// a difference between "what Back Tap does" and "what the app does" would be
-/// invisible until it mattered.
+/// Shared by everything that brings a picture in, through `TranslationRun`, so
+/// that no two of them can drift — a difference between "what Back Tap does"
+/// and "what the app does" would be invisible until it mattered.
 public enum ScreenTranslator {
 
     public struct Result {
@@ -119,12 +119,49 @@ public enum ScreenTranslator {
         )
     }
 
-    /// Recognizes only, for the on-device fallback path which translates in a
-    /// SwiftUI context rather than here.
-    public static func recognize(image: UIImage) throws -> [TextBlock] {
-        guard let cgImage = image.cgImage else { throw Failure.undecodableImage }
-        let blocks = try VisionOCR.recognize(cgImage: cgImage)
-        guard !blocks.isEmpty else { throw Failure.noTextFound }
-        return BlockGrouping.group(blocks)
+    /// The same, with Apple's translator doing the translating.
+    ///
+    /// It is worse than the model — no repair of misread letters, no context,
+    /// no sense of tone — but it is free and nothing leaves the phone. Handed
+    /// in rather than called from here because Apple only gives one out to a
+    /// view on screen.
+    public static func translateOnDevice(
+        images: [UIImage],
+        translate: ([TextBlock]) async throws -> [TranslatedBlock],
+        onProgress: (Int) -> Void = { _ in }
+    ) async throws -> LastResultStore.Snapshot {
+        var screens: [[TranslatedBlock]] = []
+        var first: (original: UIImage, rendered: UIImage)?
+
+        for (index, image) in images.enumerated() {
+            onProgress(index)
+            guard let cgImage = image.cgImage else { continue }
+            let read = BlockGrouping.group(try VisionOCR.recognize(cgImage: cgImage))
+            guard !read.isEmpty else { continue }
+
+            // Prices and times pass through, as they do in the pipeline.
+            let words = read.filter { TextNormalization.isTranslatable($0.text) }
+            let english = Dictionary(
+                try await translate(words).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+            )
+            let blocks = read.map { block in
+                english[block.id] ?? TranslatedBlock(
+                    id: block.id, sourceText: block.text, translatedText: block.text, box: block.box
+                )
+            }
+            screens.append(blocks)
+            if first == nil { first = (image, OverlayRenderer.render(image: image, blocks: blocks)) }
+        }
+        guard let first else { throw Failure.noTextFound }
+
+        let document = ScreenStitching.merge(screens)
+        LastResultStore.store(
+            original: first.original, rendered: first.rendered,
+            outcome: TranslationOutcome(blocks: document.blocks), screenCount: document.screenCount
+        )
+        return LastResultStore.Snapshot(
+            renderedImage: first.rendered, originalImage: first.original, pairs: document.blocks,
+            createdAt: Date(), screenCount: document.screenCount
+        )
     }
 }

@@ -2,7 +2,8 @@ import SwiftUI
 import PhotosUI
 import NLLensCore
 
-/// The last translated screen at full size, with every pair correctable.
+/// The last translated screen, with every pair correctable, and the ways to
+/// translate another.
 ///
 /// Correcting here is the point: a wrong translation of a label you see daily
 /// is worth fixing once, and a pinned correction then outranks the model
@@ -15,35 +16,21 @@ struct ReviewView: View {
     @State private var isLoading = true
     @State private var pickedItem: PhotosPickerItem?
     @State private var showingCamera = false
-    @State private var isTranslating = false
     @State private var errorMessage: String?
-    @State private var offlineBlocks: [TextBlock] = []
-    /// The picked image is held separately: on the offline path nothing has
-    /// been stored yet, so `snapshot` still holds the *previous* screen.
-    @State private var offlineImage: UIImage?
-    /// Non-nil while the viewer is open, and which mode it opened in.
-    @State private var openMode: OverlayViewerView.Mode?
+    @State private var isViewing = false
+    @ObservedObject private var presenter = OverlayPresenter.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // Above the fold in every state: the first run is the most
-                    // likely moment for a bad key or model id, and burying the
-                    // reason under the empty state makes it look like nothing
-                    // happened at all.
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    // Above the fold in every state: burying the reason under
+                    // the empty state looks like nothing happened at all.
                     if let errorMessage {
                         Label(errorMessage, systemImage: "exclamationmark.triangle")
                             .font(.callout)
                             .foregroundStyle(.orange)
-                    }
-
-                    if !offlineBlocks.isEmpty {
-                        GroupBox("Cloud is off") {
-                            OnDeviceTranslationView(blocks: offlineBlocks) { translated in
-                                Task { await storeOfflineResult(translated) }
-                            }
-                        }
                     }
 
                     if isLoading {
@@ -52,12 +39,12 @@ struct ReviewView: View {
                     } else if let snapshot {
                         content(for: snapshot)
                     } else {
-                        EmptyStateView()
+                        StartView(pickedItem: $pickedItem, onCamera: openCamera, onExample: tryExample)
                     }
                 }
                 .padding()
             }
-            .navigationTitle("Last Screen")
+            .navigationTitle(snapshot == nil ? "NL Lens" : "Last Screen")
             .toolbar {
                 if snapshot?.originalImage != nil {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -72,29 +59,21 @@ struct ReviewView: View {
                         )
                     }
                 }
-                ToolbarItem(placement: .topBarLeading) {
-                    PhotosPicker(selection: $pickedItem, matching: .screenshots) {
-                        if isTranslating {
-                            ProgressView()
-                        } else {
+                // The start screen has these as buttons with words on them.
+                if snapshot != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        PhotosPicker(selection: $pickedItem, matching: .images) {
                             Image(systemName: "photo.badge.plus")
                         }
+                        .accessibilityLabel("Translate a picture from Photos")
                     }
-                    .disabled(isTranslating)
-                    .accessibilityLabel("Translate a screenshot from Photos")
-                }
-
-                // Hidden where there is no camera — a simulator, or an iPad
-                // without a usable one — rather than shown and then failing.
-                if CameraPicker.isAvailable {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showingCamera = true
-                        } label: {
-                            Image(systemName: "camera")
+                    if CameraPicker.isAvailable {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button(action: openCamera) {
+                                Image(systemName: "camera")
+                            }
+                            .accessibilityLabel("Photograph a letter or sign to translate")
                         }
-                        .disabled(isTranslating)
-                        .accessibilityLabel("Photograph a letter or sign to translate")
                     }
                 }
             }
@@ -104,18 +83,14 @@ struct ReviewView: View {
             }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraPicker { image in
-                    Task { await translate(image) }
+                    Task { await TranslationRun.start([image]) }
                 }
                 .ignoresSafeArea()
             }
-            .fullScreenCover(item: $openMode) { mode in
+            .fullScreenCover(isPresented: $isViewing) {
                 if let snapshot {
-                    OverlayViewerView(
-                        snapshot: snapshot,
-                        initialMode: mode,
-                        archivable: false
-                    ) {
-                        openMode = nil
+                    OverlayViewerView(snapshot: snapshot, archivable: false) {
+                        isViewing = false
                         Task { await reload() }
                     }
                 }
@@ -130,6 +105,14 @@ struct ReviewView: View {
             }
             .task { await reload() }
             .refreshable { await reload() }
+            // The share-sheet extension may have translated something while
+            // this was in the background.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await reload() } }
+            }
+            .onChange(of: presenter.isActive) { _, active in
+                if !active { Task { await reload() } }
+            }
         }
     }
 
@@ -138,14 +121,20 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: 16) {
             if let image = showingOriginal
                 ? snapshot.originalImage : snapshot.renderedImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(.quaternary)
-                    )
+                Button {
+                    isViewing = true
+                } label: {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                                .strokeBorder(.quaternary)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open full screen, to read, explain or ask about it")
             }
 
             Text(showingOriginal ? "Original" : "Translated")
@@ -179,89 +168,22 @@ struct ReviewView: View {
         isLoading = false
     }
 
-    /// In-app path, so the whole pipeline can be verified before Back Tap is
-    /// wired up — and so a screenshot already in Photos can be translated.
+    private func openCamera() { showingCamera = true }
+
+    private func tryExample() {
+        guard let example = UIImage(named: "Example") else { return }
+        Task { await TranslationRun.start([example]) }
+    }
+
     private func translatePicked(_ item: PhotosPickerItem) async {
-        isTranslating = true
         errorMessage = nil
-        offlineBlocks = []
-        offlineImage = nil
-        defer {
-            isTranslating = false
-            pickedItem = nil
-        }
-
+        defer { pickedItem = nil }
         guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data) else {
-            errorMessage = "That image could not be read."
+              let image = Picture.load(data) else {
+            errorMessage = "That picture could not be read."
             return
         }
-        await runTranslation(on: image)
-    }
-
-    /// The camera path. Same pipeline, different doorway.
-    private func translate(_ image: UIImage) async {
-        isTranslating = true
-        errorMessage = nil
-        offlineBlocks = []
-        offlineImage = nil
-        defer { isTranslating = false }
-
-        await runTranslation(on: image)
-    }
-
-    private func runTranslation(on image: UIImage) async {
-        do {
-            let result = try await ScreenTranslator.translate(image: image)
-            // Open the viewer, exactly as Back Tap and the share sheet do.
-            // Refreshing this tab in place left the picked image as the only
-            // capture you could not read as text, explain, or ask about.
-            OverlayPresenter.shared.present(
-                LastResultStore.Snapshot(
-                    renderedImage: result.rendered,
-                    originalImage: result.original,
-                    pairs: result.outcome.blocks,
-                    createdAt: Date(),
-                    redactedCount: result.outcome.redactedCount
-                )
-            )
-            await reload()
-        } catch PipelineError.cloudDisabled {
-            // Cloud is off by choice, so offer the on-device route rather than
-            // treating it as an error.
-            offlineBlocks = (try? ScreenTranslator.recognize(image: image)) ?? []
-            offlineImage = image
-            if offlineBlocks.isEmpty {
-                offlineImage = nil
-                errorMessage = "Cloud is off and no text was recognised."
-            }
-        } catch let error as NebiusError {
-            errorMessage = error.userMessage
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func storeOfflineResult(_ translated: [TranslatedBlock]) async {
-        guard let original = offlineImage else {
-            offlineBlocks = []
-            return
-        }
-        let rendered = OverlayRenderer.render(image: original, blocks: translated)
-        let outcome = TranslationOutcome(blocks: translated, servedEntirelyFromCache: true)
-        LastResultStore.store(original: original, rendered: rendered, outcome: outcome)
-
-        OverlayPresenter.shared.present(
-            LastResultStore.Snapshot(
-                renderedImage: rendered,
-                originalImage: original,
-                pairs: translated,
-                createdAt: Date()
-            )
-        )
-        offlineBlocks = []
-        offlineImage = nil
-        await reload()
+        await TranslationRun.start([image])
     }
 
     private func applyCorrection(for block: TranslatedBlock, to corrected: String) async {
@@ -304,43 +226,55 @@ private struct PairRow: View {
     }
 }
 
-private struct EmptyStateView: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-                Label("No screen translated yet", systemImage: "text.viewfinder")
-                    .font(.headline)
-
-                Text("Set up the Back Tap shortcut once, then double-tap the back of your phone inside any Dutch app.")
-                    .foregroundStyle(.secondary)
-
-                GroupBox("One-time setup") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        SetupStep(number: 1, text: "Open Shortcuts and create a shortcut.")
-                        SetupStep(number: 2, text: "Add the action “Take Screenshot”.")
-                        SetupStep(number: 3, text: "Add “Translate Screen” from NL Lens, and pass it the screenshot.")
-                        SetupStep(number: 4, text: "In Settings › Accessibility › Touch › Back Tap, assign it to Double Tap.")
-                    }
-                    .padding(.top, 4)
-                }
-
-                Text("Assign “Explain Screen” to Triple Tap for forms, where knowing what a field wants matters more than a literal translation.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-private struct SetupStep: View {
-    let number: Int
-    let text: String
+/// Before the first translation: what to do, with something to do it to.
+private struct StartView: View {
+    @Binding var pickedItem: PhotosPickerItem?
+    var onCamera: () -> Void
+    var onExample: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(number).")
-                .monospacedDigit()
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            Text("Point it at Dutch and read it in English.")
+                .font(.title3)
                 .foregroundStyle(.secondary)
-            Text(text)
+
+            VStack(spacing: Theme.Space.m) {
+                Button(action: onExample) {
+                    Label("Try an example", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+
+                PhotosPicker(selection: $pickedItem, matching: .images) {
+                    Label("Choose a picture", systemImage: "photo")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                // Left out where there is no camera, rather than shown and
+                // then failing.
+                if CameraPicker.isAvailable {
+                    Button(action: onCamera) {
+                        Label("Photograph a letter", systemImage: "camera")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .controlSize(.large)
+            .buttonBorderShape(.roundedRectangle(radius: Theme.Radius.medium))
+
+            LabeledSection(title: "From any other app", systemImage: "square.and.arrow.up") {
+                ShareSheetSteps()
+            }
+            .cardSurface()
+
+            NavigationLink {
+                SetupGuideView()
+            } label: {
+                Label("Faster still: tap the back of your iPhone", systemImage: "hand.tap")
+            }
+            .font(.callout)
         }
-        .font(.callout)
     }
 }

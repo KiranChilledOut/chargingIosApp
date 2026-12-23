@@ -39,6 +39,28 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "D99CEC0B243137A124F3FBEB"
+               BuildableName = "NLLensTests.xctest"
+               BlueprintName = "NLLensTests"
+               ReferencedContainer = "container:NLLens.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5C4324BFCE67CE698D3C4865"
+               BuildableName = "NLLensUITests.xctest"
+               BlueprintName = "NLLensUITests"
+               ReferencedContainer = "container:NLLens.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

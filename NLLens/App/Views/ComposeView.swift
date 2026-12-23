@@ -82,19 +82,16 @@ struct ComposeView: View {
 
     private func translate() async {
         editorFocused = false
+        errorMessage = AppEnvironment.shared.obstacle
+        guard errorMessage == nil else { return }
         isWorking = true
-        errorMessage = nil
         defer { isWorking = false }
 
         do {
             let pipeline = await AppEnvironment.shared.pipeline()
             result = try await pipeline.compose(english: english, register: register)
-        } catch let error as NebiusError {
-            errorMessage = error.userMessage
-        } catch PipelineError.cloudDisabled {
-            errorMessage = "Cloud is off. Turn it on in Settings to write Dutch."
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = FailureText.describe(error)
         }
     }
 }

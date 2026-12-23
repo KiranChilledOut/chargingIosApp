@@ -60,6 +60,8 @@ struct OverlayViewerView: View {
     @State private var risk: RiskAssessment?
     @State private var riskExpanded = false
     @State private var archiveID: UUID?
+    /// Made once: explaining and the scam check send the same picture.
+    @State private var prepared: Task<String?, Never>?
 
     @State private var scale: CGFloat = 1
     @State private var committedScale: CGFloat = 1
@@ -389,9 +391,9 @@ struct OverlayViewerView: View {
     /// viewer so switching tabs does not re-spend the call.
     private func explainScreen(force: Bool = false) async {
         guard force || (explanation == nil && !isExplaining) else { return }
-        guard let original = snapshot.originalImage,
-              let jpeg = original.jpegData(compressionQuality: 0.6) else {
-            explainError = "This screen could not be sent for explaining."
+        let environment = AppEnvironment.shared
+        if let obstacle = environment.obstacle {
+            explainError = obstacle
             return
         }
 
@@ -399,11 +401,14 @@ struct OverlayViewerView: View {
         explainError = nil
         defer { isExplaining = false }
 
+        guard let picture = await pictureForAI() else {
+            explainError = "This picture could not be prepared, so it was not sent."
+            return
+        }
         do {
-            let environment = AppEnvironment.shared
             let pipeline = await environment.pipeline()
             let result = try await pipeline.explain(
-                imageBase64: jpeg.base64EncodedString(),
+                imageBase64: picture,
                 mimeType: "image/jpeg",
                 visionModel: environment.visionChain
             ).value
@@ -411,26 +416,31 @@ struct OverlayViewerView: View {
             // Later chat turns inherit this reading instead of re-sending the
             // image, which is what keeps a conversation cheap.
             chat.adopt(explanation: result)
-        } catch PipelineError.cloudDisabled {
-            explainError = "Cloud is off. Explaining a screen needs the vision model."
-        } catch let error as NebiusError {
-            explainError = error.userMessage
         } catch {
-            explainError = error.localizedDescription
+            explainError = FailureText.describe(error)
         }
+    }
+
+    /// The capture with personal details covered, ready to send. Nil when it
+    /// could not be checked: then it is not sent at all.
+    private func pictureForAI() async -> String? {
+        if prepared == nil, let original = snapshot.originalImage {
+            let policy = settings.redactionPolicy
+            prepared = Task.detached(priority: .userInitiated) { try? Picture.forAI(original, policy: policy) }
+        }
+        return await prepared?.value
     }
 
     /// Checks the screen for phishing signals, once per viewing.
     private func assessRisk() async {
-        guard settings.riskCheckEnabled, risk == nil else { return }
-        guard let original = snapshot.originalImage,
-              let jpeg = original.jpegData(compressionQuality: 0.55) else { return }
+        let environment = AppEnvironment.shared
+        guard settings.riskCheckEnabled, risk == nil, environment.obstacle == nil else { return }
+        guard let picture = await pictureForAI() else { return }
 
         do {
-            let environment = AppEnvironment.shared
             let pipeline = await environment.pipeline()
             let assessment = try await pipeline.assessRisk(
-                imageBase64: jpeg.base64EncodedString(),
+                imageBase64: picture,
                 visionModel: environment.visionChain
             ).value
             risk = assessment

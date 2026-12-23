@@ -28,7 +28,7 @@ struct TranslateScreenshotIntent: AppIntent {
     var screenshot: IntentFile
 
     func perform() async throws -> some IntentResult {
-        await FullScreenTranslationRun.perform(screenshot: screenshot)
+        await TranslationRun.start(IntentImageLoader.images(from: [screenshot]))
         return .result()
     }
 }
@@ -53,18 +53,13 @@ struct ExplainScreenIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let environment = AppEnvironment.shared
 
-        guard environment.hasAPIKey else {
+        if let obstacle = environment.obstacle {
             return .result(
-                dialog: "No Nebius API key set.",
-                view: NLLensSnippetView.message(
-                    "API key needed",
-                    "Open NL Lens and paste your Nebius key in Settings.",
-                    symbol: "key.slash"
-                )
+                dialog: IntentDialog(stringLiteral: obstacle),
+                view: NLLensSnippetView.message("Not ready yet", obstacle, symbol: "icloud.slash")
             )
         }
-        guard let image = IntentImageLoader.image(from: screenshot),
-              let jpeg = image.jpegData(compressionQuality: 0.6) else {
+        guard let image = IntentImageLoader.images(from: [screenshot]).first else {
             return .result(
                 dialog: "Could not read that screenshot.",
                 view: NLLensSnippetView.message(
@@ -78,7 +73,7 @@ struct ExplainScreenIntent: AppIntent {
         do {
             let pipeline = await environment.pipeline()
             let explanation = try await pipeline.explain(
-                imageBase64: jpeg.base64EncodedString(),
+                imageBase64: try Picture.forAI(image, policy: environment.settings.redactionPolicy),
                 mimeType: "image/jpeg",
                 visionModel: environment.visionChain
             ).value
@@ -86,30 +81,11 @@ struct ExplainScreenIntent: AppIntent {
                 dialog: IntentDialog(stringLiteral: explanation.summary),
                 view: NLLensSnippetView(content: .explanation(explanation))
             )
-        } catch PipelineError.cloudDisabled {
-            return .result(
-                dialog: "Cloud is off.",
-                view: NLLensSnippetView.message(
-                    "Cloud is off",
-                    "Explaining a screen needs the vision model. Turn cloud on in Settings.",
-                    symbol: "icloud.slash"
-                )
-            )
-        } catch let error as NebiusError {
-            return .result(
-                dialog: IntentDialog(stringLiteral: error.userMessage),
-                view: NLLensSnippetView.message(
-                    "Could not explain screen", error.userMessage,
-                    symbol: "exclamationmark.triangle"
-                )
-            )
         } catch {
+            let reason = FailureText.describe(error)
             return .result(
-                dialog: "Could not explain that screen.",
-                view: NLLensSnippetView.message(
-                    "Could not explain screen", error.localizedDescription,
-                    symbol: "exclamationmark.triangle"
-                )
+                dialog: IntentDialog(stringLiteral: reason),
+                view: NLLensSnippetView.message("Could not explain screen", reason, symbol: "exclamationmark.triangle")
             )
         }
     }
@@ -134,14 +110,10 @@ struct ComposeDutchIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let environment = AppEnvironment.shared
 
-        guard environment.hasAPIKey else {
+        if let obstacle = environment.obstacle {
             return .result(
-                dialog: "No Nebius API key set.",
-                view: NLLensSnippetView.message(
-                    "API key needed",
-                    "Open NL Lens and paste your Nebius key in Settings.",
-                    symbol: "key.slash"
-                )
+                dialog: IntentDialog(stringLiteral: obstacle),
+                view: NLLensSnippetView.message("Not ready yet", obstacle, symbol: "icloud.slash")
             )
         }
 
@@ -157,30 +129,11 @@ struct ComposeDutchIntent: AppIntent {
                 dialog: IntentDialog(stringLiteral: result.dutch),
                 view: NLLensSnippetView(content: .compose(result))
             )
-        } catch PipelineError.cloudDisabled {
-            return .result(
-                dialog: "Cloud is off.",
-                view: NLLensSnippetView.message(
-                    "Cloud is off",
-                    "Writing Dutch needs the cloud model. Turn it on in Settings.",
-                    symbol: "icloud.slash"
-                )
-            )
-        } catch let error as NebiusError {
-            return .result(
-                dialog: IntentDialog(stringLiteral: error.userMessage),
-                view: NLLensSnippetView.message(
-                    "Could not translate", error.userMessage,
-                    symbol: "exclamationmark.triangle"
-                )
-            )
         } catch {
+            let reason = FailureText.describe(error)
             return .result(
-                dialog: "Could not translate that.",
-                view: NLLensSnippetView.message(
-                    "Could not translate", error.localizedDescription,
-                    symbol: "exclamationmark.triangle"
-                )
+                dialog: IntentDialog(stringLiteral: reason),
+                view: NLLensSnippetView.message("Could not translate", reason, symbol: "exclamationmark.triangle")
             )
         }
     }
@@ -206,18 +159,12 @@ enum RegisterAppEnum: String, AppEnum {
 }
 
 enum IntentImageLoader {
-    /// Reads image bytes from an intent file, tolerating either the in-memory
-    /// data or a file URL depending on how Shortcuts passed it.
-    static func image(from file: IntentFile) -> UIImage? {
-        if let data = try? file.data, let image = UIImage(data: data) {
-            return image
+    /// Reads the pictures in intent files, tolerating either the in-memory
+    /// data or a file URL depending on how Shortcuts passed them.
+    static func images(from files: [IntentFile]) -> [UIImage] {
+        files.compactMap { file in
+            Picture.load(file.data) ?? file.fileURL.flatMap(Picture.load(contentsOf:))
         }
-        if let url = file.fileURL,
-           let data = try? Data(contentsOf: url),
-           let image = UIImage(data: data) {
-            return image
-        }
-        return nil
     }
 }
 

@@ -81,6 +81,8 @@ public enum OverlayRenderer {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = image.scale
         format.opaque = true
+        // Wide colour would double the memory, and the extension has little.
+        format.preferredRange = .standard
 
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))

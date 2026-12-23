@@ -1,90 +1,111 @@
 import Foundation
 import Security
 
-/// Keychain storage for the Nebius API key.
+/// The keychain, as this app uses it.
 ///
-/// The key is not in `UserDefaults` because App Group defaults are a plain
-/// plist inside the container, readable by anything that can reach the
-/// filesystem, and not in a build setting because that would put it in a file
-/// in the repo. It is typed into Settings once and survives the weekly
-/// re-signing a free developer account requires.
-public enum Keychain {
+/// Items go in the App Group's part of it when there is one, because the
+/// share-sheet extension needs the same key the app has. Nothing here moves to
+/// another device: not through iCloud, and not from a backup.
+enum Keychain {
 
     private static let service = "com.nllens.keys"
 
-    /// Which key. Both live in the keychain rather than in a file, and both
-    /// survive the weekly re-signing a free developer account requires.
-    public enum Account: String {
+    enum Item: String {
+        /// This phone's key for the server. Useless anywhere else: what is
+        /// stored is wrapped for this phone's own Secure Enclave.
+        case phoneKey = "phone-key"
+        #if OWNER_BUILD
         case nebius = "nebius-api-key"
         case tavily = "tavily-api-key"
+        #endif
     }
 
-    /// Returns whether the key was actually stored.
+    // MARK: - Data
+
+    static func data(for item: Item) -> Data? {
+        // No group named, so an item from before there was one is found too.
+        var query = base(item)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess else { return nil }
+        return found as? Data
+    }
+
+    /// Returns whether it was actually stored.
     ///
-    /// The result used to be discarded. A keychain write can fail, and when it
-    /// did the interface still said "Saved" while the old value stayed in
-    /// place — invisible, because the field is empty again on the next launch.
-    /// A silent failure here looks exactly like a rejected key later.
+    /// A keychain write can fail, and the interface once said "Saved" while
+    /// the old value stayed in place. A silent failure here looks exactly like
+    /// a rejected key later.
     @discardableResult
-    public static func set(_ key: String, for account: Account = .nebius) -> Bool {
+    static func set(_ data: Data, for item: Item) -> Bool {
+        delete(item)
+        return add(data, for: item) == errSecSuccess
+    }
+
+    /// Stores `data` unless something is there already, and returns what is
+    /// there afterwards. The app and the extension can both be first.
+    static func dataOnce(_ data: Data, for item: Item) -> Data? {
+        switch add(data, for: item) {
+        case errSecSuccess: return data
+        case errSecDuplicateItem: return self.data(for: item)
+        default: return nil
+        }
+    }
+
+    static func delete(_ item: Item) {
+        SecItemDelete(base(item) as CFDictionary)
+    }
+
+    private static func add(_ data: Data, for item: Item) -> OSStatus {
+        var attributes = base(item)
+        attributes[kSecValueData as String] = data
+        // After the first unlock, so a shortcut can run while the app is in
+        // the background; this device only, so it is not in any backup.
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
+        if let group = sharedGroup {
+            var shared = attributes
+            shared[kSecAttrAccessGroup as String] = group
+            let status = SecItemAdd(shared as CFDictionary, nil)
+            // A build signed without the App Group cannot use its keychain.
+            // The app then keeps the item to itself and works as before.
+            if status != errSecMissingEntitlement { return status }
+        }
+        return SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    private static func base(_ item: Item) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: item.rawValue,
+        ]
+    }
+
+    /// An App Group's name doubles as the name of a keychain group.
+    private static var sharedGroup: String? { BuildSettings.appGroup }
+
+    // MARK: - The developer's own keys
+
+    // Typed into Settings, in builds run from Xcode only. Not in a build
+    // setting, which would put a key in a file, and not in `UserDefaults`,
+    // which is one.
+
+    #if OWNER_BUILD
+    @discardableResult
+    static func set(_ key: String, for item: Item) -> Bool {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            delete(account)
+            delete(item)
             return true
         }
-        guard let data = trimmed.data(using: .utf8) else { return false }
-
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account.rawValue,
-        ]
-        SecItemDelete(query as CFDictionary)
-
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        // Available in the background so an App Intent can run while locked
-        // is *not* wanted here; require a first unlock instead.
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
-    }
-
-    public static func key(for account: Account = .nebius) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account.rawValue,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data,
-              let value = String(data: data, encoding: .utf8),
-              !value.isEmpty
-        else { return nil }
-        return value
-    }
-
-    public static func delete(_ account: Account = .nebius) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account.rawValue,
-        ]
-        SecItemDelete(query as CFDictionary)
+        return set(Data(trimmed.utf8), for: item)
     }
 
     /// The key, or an empty string when none has been set.
-    ///
-    /// Deliberately keychain-only: a build-setting fallback would mean the key
-    /// lives in a file in the repo, and the keychain survives the weekly
-    /// re-signing a free developer account requires.
-    public static func resolvedAPIKey() -> String {
-        key(for: .nebius) ?? ""
+    static func key(for item: Item) -> String {
+        data(for: item).flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
-
-    public static func resolvedSearchKey() -> String {
-        key(for: .tavily) ?? ""
-    }
+    #endif
 }

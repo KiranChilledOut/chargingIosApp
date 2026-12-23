@@ -1,20 +1,13 @@
-import SwiftUI
 import UIKit
-import NLLensCore
 
-/// Handles screenshots shared into the app from the system share sheet.
+/// Handles pictures opened in the app from the system share sheet.
 ///
-/// This is the path that needs no setup at all: screenshot, tap the thumbnail,
-/// Share, NL Lens. No Shortcuts recipe, no trip into Accessibility settings,
-/// working the moment the app is installed. Back Tap is faster once you have
-/// it configured, but it is a poor first experience — this is what someone
-/// should hit on day one.
-///
-/// Implemented by declaring the app as an image viewer rather than by shipping
-/// a share extension, because an extension would need an App Group, and App
-/// Groups need a paid developer account.
+/// The share sheet offers two ways in. "Translate to English" is the
+/// extension, which shows the result over whatever is open. This is the other
+/// one, the app's own icon, for going on to the rest of NL Lens afterwards. It
+/// works because the app declares itself a viewer of images.
 @MainActor
-final class IncomingImageCoordinator: ObservableObject {
+final class IncomingImageCoordinator {
 
     static let shared = IncomingImageCoordinator()
 
@@ -35,8 +28,8 @@ final class IncomingImageCoordinator: ObservableObject {
 
         buffered.append(image)
         drainTask?.cancel()
-        drainTask = Task { [weak self] in
-            try? await Task.sleep(for: self?.coalescingWindow ?? .milliseconds(400))
+        drainTask = Task { [weak self, coalescingWindow] in
+            try? await Task.sleep(for: coalescingWindow)
             guard !Task.isCancelled else { return }
             await self?.drain()
         }
@@ -46,49 +39,7 @@ final class IncomingImageCoordinator: ObservableObject {
         let images = buffered
         buffered.removeAll()
         guard !images.isEmpty else { return }
-
-        OverlayPresenter.shared.progress = .init(completed: 0, total: images.count)
-
-        do {
-            if images.count == 1 {
-                let result = try await ScreenTranslator.translate(image: images[0])
-                OverlayPresenter.shared.present(
-                    LastResultStore.Snapshot(
-                        renderedImage: result.rendered,
-                        originalImage: result.original,
-                        pairs: result.outcome.blocks,
-                        createdAt: Date()
-                    )
-                )
-            } else {
-                let result = try await ScreenTranslator.translateMany(images: images) { done, total in
-                    OverlayPresenter.reportProgress(completed: done, total: total)
-                }
-                OverlayPresenter.shared.present(
-                    LastResultStore.Snapshot(
-                        renderedImage: result.firstRendered,
-                        originalImage: result.firstOriginal,
-                        pairs: result.document.blocks,
-                        createdAt: Date(),
-                        screenCount: result.document.screenCount
-                    )
-                )
-            }
-        } catch {
-            OverlayPresenter.shared.dismiss()
-            OverlayPresenter.shared.failure = Self.message(for: error)
-        }
-    }
-
-    private static func message(for error: Error) -> String {
-        if let error = error as? NebiusError { return error.userMessage }
-        if case PipelineError.cloudDisabled = error {
-            return "Cloud translation is off. Turn it on in Settings."
-        }
-        if let error = error as? ScreenTranslator.Failure {
-            return error.errorDescription ?? "Translation failed."
-        }
-        return error.localizedDescription
+        await TranslationRun.start(images)
     }
 
     // MARK: - Files
@@ -99,9 +50,7 @@ final class IncomingImageCoordinator: ObservableObject {
         // release what was granted.
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        return Picture.load(contentsOf: url)
     }
 
     /// Inbox copies are ours to clean up; left alone they accumulate for the

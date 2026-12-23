@@ -30,7 +30,7 @@ public enum FailureText {
         default:
             // Never just "failed". Whatever this is, its own description is
             // more use than a sentence that says nothing.
-            return "Translation failed: \(error.localizedDescription)"
+            return "That did not work: \(error.localizedDescription)"
         }
     }
 

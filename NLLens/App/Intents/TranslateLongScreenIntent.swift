@@ -30,60 +30,7 @@ struct TranslateLongScreenIntent: AppIntent {
     var screenshots: [IntentFile]
 
     func perform() async throws -> some IntentResult {
-        let environment = AppEnvironment.shared
-
-        // Raised before the images are even decoded, so the app never shows a
-        // blank tab after being brought forward.
-        OverlayPresenter.reportProgress(completed: 0, total: max(screenshots.count, 1))
-
-        guard environment.hasAPIKey || !environment.settings.cloudEnabled else {
-            await fail("No Nebius API key set. Add one in Settings.")
-            return .result()
-        }
-
-        let images = screenshots.compactMap(IntentImageLoader.image(from:))
-        guard !images.isEmpty else {
-            await fail("Could not read those screenshots.")
-            return .result()
-        }
-
-        OverlayPresenter.reportProgress(completed: 0, total: images.count)
-
-        do {
-            let result = try await ScreenTranslator.translateMany(images: images) { done, total in
-                OverlayPresenter.reportProgress(completed: done, total: total)
-            }
-
-            OverlayPresenter.presentFromBackground(
-                LastResultStore.Snapshot(
-                    renderedImage: result.firstRendered,
-                    originalImage: result.firstOriginal,
-                    pairs: result.document.blocks,
-                    createdAt: Date(),
-                    screenCount: result.document.screenCount,
-                    redactedCount: result.outcome.redactedCount
-                )
-            )
-
-            return .result()
-        } catch ScreenTranslator.Failure.noTextFound {
-            await fail("No text found in those screenshots.")
-            return .result()
-        } catch PipelineError.cloudDisabled {
-            await fail("Cloud translation is off. Turn it on in Settings.")
-            return .result()
-        } catch let error as NebiusError {
-            await fail(error.userMessage)
-            return .result()
-        } catch {
-            await fail(FailureText.describe(error))
-            return .result()
-        }
-    }
-
-    @MainActor
-    private func fail(_ message: String) {
-        OverlayPresenter.shared.progress = nil
-        OverlayPresenter.shared.failure = message
+        await TranslationRun.start(IntentImageLoader.images(from: screenshots))
+        return .result()
     }
 }

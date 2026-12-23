@@ -1,0 +1,9 @@
+// What ./setup.sh writes to Local.xcconfig. Copy and fill it in by hand if you
+// would rather not run the script. Local.xcconfig is gitignored.
+
+// Ten characters, from developer.apple.com › Account › Membership details.
+DEVELOPMENT_TEAM = ABCDE12345
+// Yours for good once it is in the App Store.
+APP_BUNDLE_ID = com.yourname.nllens
+// The address of your server, without https:// in front.
+RELAY_HOST = nllens-relay.yourname.workers.dev
