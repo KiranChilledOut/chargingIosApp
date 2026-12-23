@@ -63,6 +63,12 @@ DEVICE_DAILY_SEARCHES = "10"
 TEXT_MODELS = "deepseek-ai/DeepSeek-V4.1-Flash-1017,Qwen/Qwen3-30B-A3B-Instruct-2507,openai/gpt-oss-120b"
 VISION_MODELS = "deepseek-ai/DeepSeek-V4.1-Flash-1017,google/gemma-3-27b-it,nvidia/Nemotron-3.5-Super-VL"
 
+# How a copy may have been installed, by Apple's numbers: 2 TestFlight, 3 your
+# own Xcode, 4 the App Store, 5 ad hoc. Newer versions of iOS report it. Apple
+# does not say what the copies of App Review have. If one of those is refused,
+# the log says "not installed from an accepted source" and the number to add.
+ACCEPTED_SOURCES = "2,3,4,5"
+
 # Set to a build number to make older versions of the app ask for an update.
 MIN_BUILD = ""
 

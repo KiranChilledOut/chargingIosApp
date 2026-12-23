@@ -101,6 +101,13 @@ that is worth trying before you submit:
 If it all works, go to the version page, choose the build, and click **Add for
 Review**, then **Submit for Review**.
 
+If App Review writes that nothing gets translated, or that the app "could not be
+verified", your server's log says why. It is on
+[dash.cloudflare.com](https://dash.cloudflare.com) under **Workers & Pages ›
+nllens-relay › Observability**, and goes back a few days. For "not installed
+from an accepted source", `server/wrangler.toml` says what to add; run
+`./setup.sh` again and ask them to try once more. A new build is not needed.
+
 ## Afterwards
 
 **What it costs.** About $3 a day at most with the limits as they are, whatever

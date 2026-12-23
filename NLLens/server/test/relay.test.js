@@ -91,6 +91,15 @@ test('another app, or another team\'s copy of this one, cannot enrol', async () 
   await refuses(await newPhone().enrol(new FakeApple(NOON)), 403, 'not_genuine');
 });
 
+test('the log says how a refused copy was installed, and a setting lets it in', async () => {
+  await refuses(await newPhone().enrol(apple, { attest: { category: 10 } }), 403, 'not_genuine');
+  assert.match(logs.join('\n'), /accepted source \(10\)/);
+  env.ACCEPTED_SOURCES = '2, 3, 4, 5, 10';
+  const phone = await enrolled({ attest: { category: 10 } });
+  assert.equal((await (await phone.request('GET', '/v1/device')).json()).limited, true);
+  await refuses(await newPhone().enrol(apple, { attest: { category: 1 } }), 403, 'not_genuine');
+});
+
 test('a genuine statement cannot be used to let another key in', async () => {
   // The attack that matters: a real iPhone vouches, a script takes over.
   const script = newPhone();

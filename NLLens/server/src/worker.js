@@ -38,6 +38,8 @@ const DEFAULTS = {
   // Tavily's free plan is 1,000 searches a month.
   TOTAL_DAILY_SEARCHES: 30,
   DAILY_NEW_DEVICES: 500,
+  // How a copy may have been installed: see CATEGORY in attest.js.
+  ACCEPTED_SOURCES: Object.values(CATEGORY).join(','),
   MAX_TOKENS: 8192,
   // Characters of text in one request. The longest the app sends is a
   // research answer with several web pages in it.
@@ -191,6 +193,7 @@ async function enrol(request, env, ctx) {
       appIDs,
       now: ctx.now,
       allowDevelopment: env.ALLOW_DEVELOPMENT_ATTEST === 'yes',
+      categories: new Set(list(setting(env, 'ACCEPTED_SOURCES')).map(Number)),
       ...(ctx.attestRoot ? { root: ctx.attestRoot } : {}),
     });
   } catch (error) {

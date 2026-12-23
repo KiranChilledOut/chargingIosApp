@@ -89,6 +89,10 @@ nothing to upload, but the statement is yours, so read it.
   China mainland, which wants its own filings for an app with AI in it. Do not
   choose only the Netherlands: people who have just moved there often still
   have the Apple Account of the country they came from.
+- **iPhone and iPad Apps on Apple Silicon Mac**, and the same for **Apple
+  Vision Pro**: deselect "Make this app available" at both. An iPhone app is
+  offered there unless you say no, and Apple's check for genuine copies does
+  not work on a Mac, so cloud AI never would.
 
 ## Addresses
 

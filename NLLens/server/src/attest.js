@@ -112,7 +112,7 @@ export async function verifyAttestation({
 
   // 10. How this copy was installed. Newer systems say; older ones do not,
   // and a missing answer is not a wrong one.
-  if (data.category !== undefined && !categories.has(data.category)) fail('not installed from an accepted source');
+  if (data.category !== undefined && !categories.has(data.category)) fail(`not installed from an accepted source (${data.category})`);
 
   return { appID, environment, category: data.category, bundleVersion: data.bundleVersion };
 }
