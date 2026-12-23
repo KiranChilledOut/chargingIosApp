@@ -18,4 +18,8 @@ server/wrangler.local.toml
 server/setup.local.json
 server/node_modules/
 server/.wrangler/
+# Where Cloudflare's tools look for keys when a server is run locally. There is
+# no need for one here, and if there ever is, it stays here.
+server/.dev.vars*
+server/.env*
 node_modules/
