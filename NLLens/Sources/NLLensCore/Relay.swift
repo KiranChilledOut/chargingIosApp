@@ -81,7 +81,10 @@ public enum RelayError: Error, Equatable, LocalizedError {
         case .blocked(let support):
             return "This copy of NL Lens can no longer use the service. Contact support and mention \(support)."
         case .notGenuine:
-            return "This copy of NL Lens could not be verified. Reinstall it from the App Store."
+            // Reinstalling helps a changed copy. It does not help the few phones,
+            // and every Mac, on which Apple's check never works.
+            return "This copy of NL Lens could not be verified, so cloud AI does not work here. Reinstall it from "
+                + "the App Store, or turn cloud AI off in NL Lens's Settings to translate on this iPhone."
         case .openAppFirst:
             return "Open NL Lens once to finish setting it up, then try again."
         }
