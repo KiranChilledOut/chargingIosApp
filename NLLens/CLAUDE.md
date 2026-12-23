@@ -52,6 +52,13 @@ worth reading. The keys are on the Worker in `server/`; the app proves itself.
   model settings and `ModelCatalog` are for builds with a key of their own.
 - **The limits are in dollars**, reserved before a request and corrected after,
   so requests sent side by side cannot slip under together.
+- **What was not used is given back**, above all what everyone shares. Refused
+  web lookups were not, and one person with many questions used up those of all
+  the others.
+- **Some genuine copies can never be vouched for:** App Attest does not exist on
+  a Mac, nor on about one iPhone in 430 (one developer's count). So the app is
+  not offered on Macs (`AppStore/LISTING.md`), and `notGenuine` says what does
+  work there, rather than only to reinstall.
 - **A build signed with the owner's developer certificate gets no limit.** The
   attestation says how a copy was installed on newer versions of iOS (it does on
   27, in Apple's own sample); `server/phone.sh owner` does it by hand.
