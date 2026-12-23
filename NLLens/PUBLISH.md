@@ -36,7 +36,12 @@ also registers the app with Apple. On the phone:
    Nebius are all talking to each other.
 3. Take a screenshot anywhere, tap its preview, **Share**, **Translate to
    English**. It should open on top.
-4. In Settings there should be no "Today's free AI" bar: your own phone has no
+4. In Photos, choose five screenshots and share them the same way. iOS allows
+   the share sheet little memory, and only a real phone shows whether it is
+   enough: look at **Settings › Developer** in NL Lens afterwards. If less than
+   20 MB was left, or it closed by itself, lower the first number at
+   `mostPixels` in `App/Services/Picture.swift`.
+5. In Settings there should be no "Today's free AI" bar: your own phone has no
    limit. If there is one, your version of iOS does not tell the server that
    this is a developer's build. Tell it yourself, with the Support ID from the
    bottom of Settings:

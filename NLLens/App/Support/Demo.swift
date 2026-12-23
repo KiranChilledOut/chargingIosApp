@@ -120,7 +120,7 @@ struct DemoServer: HTTPTransport {
             return translation(of: runs)
         }
         if system == Prompts.composeSystem(register: .formal) {
-            return #"{"dutch":"Ik ga niet akkoord met het nieuwe termijnbedrag. Kunt u het verlagen naar € 155?","notes":["“Kunt u” is the polite form, right for a company."]}"#
+            return #"{"dutch":"Ik ga niet akkoord met het nieuwe termijnbedrag. Kunt u het verlagen naar €\u00a0155?","notes":["“Kunt u” is the polite form, right for a company."]}"#
         }
         return """
         No. They are proposing € 176 a month from 1 February, and you can say no before 15 January 2027.

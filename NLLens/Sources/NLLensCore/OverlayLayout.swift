@@ -266,6 +266,12 @@ public enum OverlayLayout {
             let dutch = block.source.split(whereSeparator: \.isWhitespace).map(String.init)
             if block.lines[0].iconBefore, words.count > 1, words.first == dutch.first { words.removeFirst() }
             if block.lines[block.lines.count - 1].iconAfter, words.count > 1, words.last == dutch.last { words.removeLast() }
+
+            // "€" at the end of one line and the amount on the next is read as
+            // nothing followed by a number.
+            for place in words.indices.dropLast().reversed() where ["€", "$", "£"].contains(words[place]) {
+                words[place] += "\u{A0}" + words.remove(at: place + 1)
+            }
             return words
         }
 

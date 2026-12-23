@@ -84,6 +84,15 @@ final class OverlayLayoutTests: XCTestCase {
         }
     }
 
+    func testAnAmountIsNotSplitFromItsCurrency() {
+        let dutch = [line(100, 700, 500, room: (90, 30)), line(100, 700, 560, room: (90, 30)), line(100, 700, 620, room: (90, 30))]
+        for length in 1...30 {
+            let run = plan((String(repeating: "x", count: length) + " from € 148,00 to € 176,00 a month", dutch))[0]
+            for line in run.lines { XCTAssertFalse(line.text.hasSuffix("€"), "\(run.lines.map(\.text))") }
+            XCTAssertTrue(run.lines.map(\.text).joined(separator: " ").contains("€\u{A0}176,00"))
+        }
+    }
+
     func testLongerEnglishFirstTakesTheFreeRoomThenGetsSmaller() {
         // Eleven letters and room for thirty.
         let roomy = plan(("Change daily limit", [line(100, 364, 500, room: (90, 500))]))[0]
