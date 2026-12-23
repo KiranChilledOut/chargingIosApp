@@ -46,6 +46,18 @@ final class FlowTests: XCTestCase {
         picture("04-on-this-iphone")
     }
 
+    /// The icon and the name under it, between those of other apps.
+    @MainActor
+    func testTheIconOnTheHomeScreen() {
+        _ = launch()
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = home.icons["NL Lens"]
+        wait(for: icon)
+        for _ in 0..<3 where !icon.isHittable { home.swipeLeft() }
+        picture("18-home-screen")
+    }
+
     // MARK: - A picture, and everything about it
 
     @MainActor

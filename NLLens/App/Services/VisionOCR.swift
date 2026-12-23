@@ -74,7 +74,9 @@ public enum VisionOCR {
     ) -> LineLook? {
         let width = Double(picture.width), height = Double(picture.height)
         // Four corners rather than a box: on a photo, a line is rarely level.
-        func corner(_ point: CGPoint) -> (x: Double, y: Double) { (point.x * width, (1 - point.y) * height) }
+        func corner(_ point: CGPoint) -> (x: Double, y: Double) {
+            (Double(point.x) * width, (1 - Double(point.y)) * height)
+        }
         let topLeft = corner(observation.topLeft), topRight = corner(observation.topRight)
         let bottomLeft = corner(observation.bottomLeft), bottomRight = corner(observation.bottomRight)
 
