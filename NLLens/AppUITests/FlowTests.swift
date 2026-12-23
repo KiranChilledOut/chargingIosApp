@@ -85,8 +85,7 @@ final class FlowTests: XCTestCase {
         picture("08-explain")
 
         app.buttons["Ask about this screen"].tap()
-        let field = app.textFields["Ask a question"].exists ? app.textFields["Ask a question"] : app.textViews["Ask a question"]
-        wait(for: field)
+        let field = field("Ask a question", in: app)
         field.tap()
         field.typeText("Do I have to accept this?")
         // The keyboard has a Send of its own, which does the same.
@@ -146,8 +145,7 @@ final class FlowTests: XCTestCase {
         picture("11-settings")
 
         app.tabBars.buttons["Write"].tap()
-        let field = app.textFields["What do you want to say?"].exists ? app.textFields["What do you want to say?"] : app.textViews["What do you want to say?"]
-        wait(for: field)
+        let field = field("What do you want to say?", in: app)
         field.tap()
         field.typeText("I don't agree with the new amount. Could you lower it to 155 euros?")
         app.buttons["Translate to Dutch"].tap()
@@ -247,6 +245,19 @@ final class FlowTests: XCTestCase {
         if element.waitForExistence(timeout: seconds) { return }
         picture("failed-line-\(line)")
         XCTFail("waited \(Int(seconds)) s for \(element)", line: line)
+    }
+
+    /// A field that grows with its text is a text field to some versions of iOS
+    /// and a text view to others. Which one is only known once it is there.
+    @MainActor
+    private func field(_ name: String, in app: XCUIApplication, line: UInt = #line) -> XCUIElement {
+        for _ in 0..<15 {
+            if app.textFields[name].waitForExistence(timeout: 1) { return app.textFields[name] }
+            if app.textViews[name].exists { return app.textViews[name] }
+        }
+        picture("failed-line-\(line)")
+        XCTFail("no field called \(name)", line: line)
+        return app.textFields[name]
     }
 
     @MainActor
