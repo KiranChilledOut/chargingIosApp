@@ -322,7 +322,7 @@ private struct Measuring {
         let paper = paper(x, y)
         func guess() -> LineLook { .guess(box: box, text: text, ground: paper.ground) }
         guard let ink = ink(on: paper, x, y) else { return guess() }
-        let coverage = Coverage(self, paper.ground, ink, middle: (box.midX, (box.top + box.bottom) / 2))
+        let coverage = Coverage(self, paper, ink)
         let words = withoutIcons(coverage, x, y)
         guard let found = rows(of: coverage, words.columns, y) else { return guess() }
         let rows = found.letters
@@ -331,8 +331,8 @@ private struct Measuring {
         let reach = Reach(of: text)
         let size = Double(rows.count) / (reach.up + reach.down)
         let baseline = Double(rows.lowerBound) + reach.up * size
-        let left = room(from: columns.lowerBound - 2, by: -1, rows, paper)
-        let right = room(from: columns.upperBound + 1, by: 1, rows, paper)
+        let left = room(coverage, from: columns.lowerBound - 2, by: -1, rows)
+        let right = room(coverage, from: columns.upperBound + 1, by: 1, rows)
         let drop = box.slope * (Double(columns.lowerBound) - box.midX)
         let first = words.before ? text.split(separator: " ").dropFirst().first?.first : text.first
 
@@ -381,7 +381,7 @@ private struct Measuring {
         let below = min(height, y.upperBound + near)..<min(height, y.upperBound + far)
 
         func samples(_ rows: [Int]) -> [Sample] {
-            let step = max(1, x.count * rows.count / 6_000)
+            let step = max(1, x.count * rows.count / 1_500)
             return stride(from: 0, to: x.count * rows.count, by: step).map { place in
                 let column = x.lowerBound + place % x.count, row = rows[place / x.count]
                 return Sample(x: Double(column), y: Double(row + drift[column]), colour: pixel(column, row))
@@ -470,7 +470,7 @@ private struct Measuring {
     /// On a photo the letters are blurred and most of that is still soft edge.
     /// So from what goes the same way, the far end is taken.
     private func ink(on paper: Paper, _ x: Range<Int>, _ y: Range<Int>) -> RGB? {
-        let step = max(1, Int((Double(x.count * y.count) / 20_000).squareRoot()))
+        let step = max(1, Int((Double(x.count * y.count) / 6_000).squareRoot()))
         let least = max(48, 5 * paper.grain)
         var tally = Tally()
         var found: [(colour: RGB, distance: Double)] = []
@@ -528,28 +528,101 @@ private struct Measuring {
         }
     }
 
-    /// How much of a pixel is ink, from 0 to 1: how far its colour is on the
-    /// way from the background to the ink. Little enough to be grain is 0.
+    /// How much of every pixel in the strip is ink, from 0 to 1: how far its
+    /// colour is on the way from the background to the ink. Little enough to be
+    /// grain is 0.
+    ///
+    /// Worked out once, because every question below is about the same pixels.
+    /// In plain loops, and past the plain background without a thought: in a
+    /// build that is not optimised, as one run from Xcode is, anything nicer
+    /// takes seconds for a full screen.
     struct Coverage {
-        private let line: Measuring
-        private let ground: Ground
-        private let along: RGB
+        private let width: Int
+        private var share: [Float]
+        /// Whatever is not background, ink or not.
+        private var strange: [Bool]
 
-        init(_ line: Measuring, _ ground: Ground, _ ink: RGB, middle: (x: Double, y: Double)) {
-            self.line = line
-            self.ground = ground
-            let paper = ground.at(middle.x, middle.y)
-            let red = ink.red - paper.red, green = ink.green - paper.green, blue = ink.blue - paper.blue
+        init(_ line: Measuring, _ paper: Paper, _ ink: RGB) {
+            width = line.width
+            let width = line.width, height = line.height, ground = paper.ground
+            share = [Float](repeating: 0, count: width * height)
+            strange = [Bool](repeating: false, count: width * height)
+
+            let base = ground.at(line.box.midX, (line.box.top + line.box.bottom) / 2)
+            let red = ink.red - base.red, green = ink.green - base.green, blue = ink.blue - base.blue
             let length = max(red * red + green * green + blue * blue, 1)
-            along = RGB(red: red / length, green: green / length, blue: blue / length)
+            let least = max(36, 5 * paper.grain)
+
+            let changes = [ground.across, ground.down].map { $0.distance(to: .black) }
+            let isFlat = changes[0] * Double(width) + changes[1] * Double(height) < 1
+            let plain = (UInt8(base.red.rounded()), UInt8(base.green.rounded()), UInt8(base.blue.rounded()))
+            let bytes = line.bytes.baseAddress!
+
+            line.drift.withUnsafeBufferPointer { drift in
+                share.withUnsafeMutableBufferPointer { share in
+                    strange.withUnsafeMutableBufferPointer { strange in
+                        let drift = drift.baseAddress!, share = share.baseAddress!, strange = strange.baseAddress!
+                        var place = 0, y = 0
+                        while y < height {
+                            var x = 0
+                            while x < width {
+                                let down = y + drift[x]
+                                let row = down < 0 ? 0 : down < height ? down : height - 1
+                                let at = (row * width + x) * 4
+                                let r = bytes[at], g = bytes[at + 1], b = bytes[at + 2]
+                                if !isFlat || r != plain.0 || g != plain.1 || b != plain.2 {
+                                    let paper = isFlat ? base : ground.at(Double(x), Double(down))
+                                    let dr = Double(r) - paper.red, dg = Double(g) - paper.green, db = Double(b) - paper.blue
+                                    let along = (dr * red + dg * green + db * blue) / length
+                                    if along >= 0.2 { share[place] = along < 1 ? Float(along) : 1 }
+                                    if dr.magnitude + dg.magnitude + db.magnitude > least { strange[place] = true }
+                                }
+                                place += 1
+                                x += 1
+                            }
+                            y += 1
+                        }
+                    }
+                }
+            }
         }
 
-        func callAsFunction(_ x: Int, _ y: Int) -> Double {
-            let colour = line.pixel(x, y)
-            let paper = ground.at(Double(x), Double(y + line.drift[x]))
-            let share = (colour.red - paper.red) * along.red + (colour.green - paper.green) * along.green
-                + (colour.blue - paper.blue) * along.blue
-            return share < 0.2 ? 0 : min(share, 1)
+        func callAsFunction(_ x: Int, _ y: Int) -> Double { Double(share[y * width + x]) }
+
+        /// All the ink in part of a row.
+        func inRow(_ y: Int, _ columns: Range<Int>) -> Double {
+            sum(from: y * width + columns.lowerBound, count: columns.count, step: 1)
+        }
+
+        /// All the ink in part of a column.
+        func inColumn(_ x: Int, _ rows: Range<Int>) -> Double {
+            sum(from: rows.lowerBound * width + x, count: rows.count, step: width)
+        }
+
+        private func sum(from: Int, count: Int, step: Int) -> Double {
+            share.withUnsafeBufferPointer { share in
+                guard count > 0, let share = share.baseAddress else { return 0 }
+                var sum: Float = 0, at = from, left = count
+                while left > 0 {
+                    sum += share[at]
+                    at += step
+                    left -= 1
+                }
+                return Double(sum)
+            }
+        }
+
+        /// How many pixels in part of a column are not background.
+        func strangers(inColumn x: Int, _ rows: Range<Int>) -> Int {
+            strange.withUnsafeBufferPointer { strange in
+                guard let strange = strange.baseAddress else { return 0 }
+                var count = 0, y = rows.lowerBound
+                while y < rows.upperBound {
+                    if strange[y * width + x] { count += 1 }
+                    y += 1
+                }
+                return count
+            }
         }
     }
 
@@ -564,7 +637,7 @@ private struct Measuring {
         _ coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>
     ) -> (columns: Range<Int>, before: Bool, after: Bool) {
         let size = Double(y.count) * 0.85
-        let isInk = x.map { column in y.reduce(0.0) { $0 + coverage(column, $1) } >= 0.6 }
+        let isInk = x.map { coverage.inColumn($0, y) >= 0.6 }
         let spoken = text.split(separator: " ")
         guard spoken.count > 1 else { return (x, false, false) }
 
@@ -601,7 +674,7 @@ private struct Measuring {
     /// tick box, a round button, a pictogram. Or small and nearly solid: a
     /// bullet.
     private func looksDrawn(_ coverage: Coverage, _ columns: Range<Int>, size: Double, _ y: Range<Int>) -> Bool {
-        func ink(_ row: Int) -> Double { columns.reduce(0.0) { $0 + coverage($1, row) } }
+        func ink(_ row: Int) -> Double { coverage.inRow(row, columns) }
         guard var top = y.first(where: { ink($0) >= 1 }), var bottom = y.last(where: { ink($0) >= 1 }) else { return false }
         // It may well stick out of the box around the text.
         while top > 0, ink(top - 1) >= 1 { top -= 1 }
@@ -621,7 +694,7 @@ private struct Measuring {
     /// there is a gap wider than the one under the dot of an i. And the rows
     /// of a line under the text, if there is one.
     private func rows(of coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>) -> (letters: Range<Int>, rule: Range<Int>?)? {
-        let ink = (0..<height).map { row in x.reduce(0.0) { $0 + coverage($1, row) } }
+        let ink = (0..<height).map { coverage.inRow($0, x) }
         // Letters never cover this much of a row. An underline, a border or a
         // divider does.
         func isRule(_ row: Int) -> Bool { ink[row] > 0.8 * Double(x.count) }
@@ -674,7 +747,7 @@ private struct Measuring {
     private func columns(
         of coverage: Coverage, _ rows: Range<Int>, _ words: (columns: Range<Int>, before: Bool, after: Bool)
     ) -> Range<Int>? {
-        let ink = (0..<width).map { column in rows.reduce(0.0) { $0 + coverage(column, $1) } >= 0.6 }
+        let ink = (0..<width).map { coverage.inColumn($0, rows) >= 0.6 }
         let slack = Int(Double(rows.count) * 0.15)
         let letter = Int(Double(rows.count) * 0.4)
 
@@ -727,17 +800,13 @@ private struct Measuring {
 
     /// How many columns the background goes on for, and whether that is all the
     /// way to the edge of the picture.
-    private func room(from start: Int, by step: Int, _ rows: Range<Int>, _ paper: Paper) -> (columns: Int, isOpen: Bool) {
+    private func room(_ coverage: Coverage, from start: Int, by step: Int, _ rows: Range<Int>) -> (columns: Int, isOpen: Bool) {
         let margin = rows.count / 10
         let band = max(0, rows.lowerBound - margin)..<min(height, rows.upperBound + margin)
-        let least = max(36, 5 * paper.grain)
         var column = start
         while column >= 0, column < width {
-            let strange = band.filter {
-                pixel(column, $0).distance(to: paper.ground.at(Double(column), Double($0 + drift[column]))) > least
-            }
             // A single one is a speck.
-            if strange.count > 1 { return (abs(column - start), false) }
+            if coverage.strangers(inColumn: column, band) > 1 { return (abs(column - start), false) }
             column += step
         }
         return (abs(column - start), true)

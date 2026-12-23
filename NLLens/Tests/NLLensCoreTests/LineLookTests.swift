@@ -113,6 +113,18 @@ struct TestPicture {
     }
 }
 
+/// Noise that is the same every time: a test should not fail by chance.
+private struct Grain: RandomNumberGenerator {
+    private var state: UInt64 = 7
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return mixed ^ (mixed >> 31)
+    }
+}
+
 final class LineLookTests: XCTestCase {
 
     private let green = RGB(red: 15, green: 107, blue: 79)
@@ -162,21 +174,26 @@ final class LineLookTests: XCTestCase {
         for x in [40.0, 400, 850] { XCTAssertLessThan(look.ground.at(x, 90).distance(to: paper(x, 90)), 4) }
     }
 
-    /// A sheet of paper on a table: half a degree off, uneven light, grain.
+    /// A sheet of paper on a table: half a degree off, uneven light, grain. Over
+    /// the width of the page, that is a quarter of the height of the letters.
     func testOnAPhoto() {
         let letters = Letters.all["link"]!, slope = 0.012
-        var noise = SystemRandomNumberGenerator()
-        var picture = TestPicture { x, y in
+        var noise = Grain()
+        var picture = TestPicture(width: 1100) { x, y in
             let light = 236 - x * 0.02 - y * 0.04 + Double.random(in: -5...5, using: &noise)
             return RGB(red: light, green: light - 4, blue: light - 14)
         }
-        let ink = RGB(red: 48, green: 46, blue: 44)
+        let ink = RGB(red: 48, green: 46, blue: 44), second = 60 + letters.width + 14
         picture.write(letters, left: 60, baseline: 90, ink: ink, slope: slope)
-        let look = picture.look(TestPicture.box(letters, left: 60, baseline: 90, slope: slope), letters.text)
+        picture.write(letters, left: second, baseline: 90 + Int((slope * Double(second - 60)).rounded()), ink: ink, slope: slope)
+        var box = TestPicture.box(letters, left: 60, baseline: 90, slope: slope)
+        let drop = slope * Double(second - 60) / 2
+        box = .init(left: box.left, top: box.top + drop, right: Double(second + letters.width), bottom: box.bottom + drop, slope: slope)
+        let look = picture.look(box, letters.text + " " + letters.text)
 
         XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08)
         XCTAssertEqual(look.baseline, 90, accuracy: 2, "at the left end of the line")
-        XCTAssertEqual(look.baseline(at: 460), 90 + 400 * slope, accuracy: 2)
+        XCTAssertEqual(look.baseline(at: 960), 90 + 900 * slope, accuracy: 2)
         XCTAssertEqual(look.weight, .regular)
         XCTAssertLessThan(look.ink.distance(to: ink), 40)
     }
