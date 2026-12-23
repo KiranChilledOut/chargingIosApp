@@ -88,6 +88,11 @@ struct OverlayViewerView: View {
         showingOriginal ? snapshot.originalImage : snapshot.renderedImage
     }
 
+    /// What VoiceOver reads for the picture.
+    private var spokenText: String {
+        blocks.map { showingOriginal ? $0.sourceText : $0.translatedText }.joined(separator: "\n")
+    }
+
     private var isZoomed: Bool { scale > 1.01 }
     private var canShowImage: Bool { snapshot.renderedImage != nil }
 
@@ -224,9 +229,7 @@ struct OverlayViewerView: View {
                         // History keeps the English picture, not the Dutch.
                         showingOriginal = pressing && snapshot.originalImage != nil
                     }
-                    .accessibilityLabel(
-                        blocks.map { showingOriginal ? $0.sourceText : $0.translatedText }.joined(separator: "\n")
-                    )
+                    .accessibilityLabel(spokenText)
             } else {
                 ContentUnavailableView(
                     "No image",
