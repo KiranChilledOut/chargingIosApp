@@ -125,6 +125,15 @@ struct TestPicture {
         }
     }
 
+    /// Darker specks here and there: this share of all pixels.
+    mutating func addDust(_ share: Double) {
+        var noise = Grain()
+        for _ in 0..<Int(share * Double(width * height)) {
+            let x = Int.random(in: 0..<width, using: &noise), y = Int.random(in: 0..<height, using: &noise), colour = self[x, y]
+            self[x, y] = RGB(red: colour.red * 0.7, green: colour.green * 0.7, blue: colour.blue * 0.7)
+        }
+    }
+
     mutating func paint(_ patch: OverlayLayout.Patch) {
         guard let (left, top, pixels) = patch.painted() else { return }
         for y in 0..<pixels.height {
@@ -269,6 +278,16 @@ final class LineLookTests: XCTestCase {
         XCTAssertFalse(looks[4].isAlike(looks[0]), "a heading stays one")
     }
 
+    /// A fifth larger is another style on a screen, and doubt in a photo.
+    func testLinesOutOfFocusNeedNotMatchAsClosely() {
+        func line(_ size: Double, _ darkness: Double?) -> LineLook {
+            LineLook(left: 0, right: 600, top: 0, bottom: 40, baseline: 36, fontSize: size, darkness: darkness)
+        }
+        XCTAssertFalse(line(30, nil).isAlike(line(36, nil)))
+        XCTAssertTrue(line(30, 0.24).isAlike(line(36, 0.25)))
+        XCTAssertFalse(line(30, 0.24).isAlike(line(40, 0.25)))
+    }
+
     func testNothingIsBroughtIntoFocusThatIsSharp() {
         let sharp = LineLook(left: 0, right: 400, top: 0, bottom: 40, baseline: 36, fontSize: 48, stroke: 0.141, ink: grey)
         var looks = [sharp], none: [LineLook] = []
@@ -277,16 +296,34 @@ final class LineLookTests: XCTestCase {
         XCTAssertEqual(looks, [sharp])
     }
 
-    /// Over the length of a line, specks add up, and joined the line to the
-    /// next: it came out twice as large.
-    func testGrainDoesNotJoinALineToTheNext() {
-        let letters = Letters.all["heading"]!
-        var picture = TestPicture(width: 960, height: 330) { _, _ in RGB(red: 236, green: 233, blue: 226) }
-        for baseline in [100, 190, 280] { picture.write(letters, left: 60, baseline: baseline, ink: dark, blur: 1.6) }
-        picture.addGrain(26)
-        let look = picture.look(TestPicture.box(letters, left: 60, baseline: 190), letters.text)
-        XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08)
-        XCTAssertEqual(look.baseline, 190, accuracy: 4)
+    /// Over the length of a line, grain and specks add up, and joined the line
+    /// to the next: it came out twice as large.
+    func testAPoorPhotoDoesNotJoinALineToTheNext() {
+        let letters = Letters.all["heading"]!, pale = RGB(red: 110, green: 108, blue: 104)
+        for (grain, dust) in [(24.0, 0.0), (8, 0.006)] {
+            var picture = TestPicture(width: 960, height: 330) { _, _ in RGB(red: 236, green: 233, blue: 226) }
+            for baseline in [100, 190, 280] { picture.write(letters, left: 60, baseline: baseline, ink: pale, blur: 1.6) }
+            picture.addGrain(grain)
+            picture.addDust(dust)
+            let look = picture.look(TestPicture.box(letters, left: 60, baseline: 190), letters.text)
+            let what = "grain \(grain), dust \(dust)"
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08, what)
+            XCTAssertEqual(look.baseline, 190, accuracy: 4, what)
+            XCTAssertEqual(look.roomLeft, 60, accuracy: 10, "\(what): there is still room beside it")
+            XCTAssertTrue(look.openLeft && look.openRight, what)
+        }
+    }
+
+    /// An amount and the label beside it are the same size, comma or not.
+    func testACommaDoesNotMakeAnAmountLarger() {
+        for name in ["amount", "label"] {
+            let letters = Letters.all[name]!
+            var picture = TestPicture()
+            picture.write(letters, left: 40, baseline: 110)
+            let look = picture.look(TestPicture.box(letters, left: 40, baseline: 110), letters.text)
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.03, name)
+            XCTAssertEqual(look.baseline, 110, accuracy: 1.5, name)
+        }
     }
 
     /// By the recogniser's corners "omhoog" hangs down on the right, because its

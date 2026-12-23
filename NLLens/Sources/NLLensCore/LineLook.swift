@@ -193,9 +193,10 @@ public struct LineLook: Codable, Hashable, Sendable {
     }
 
     /// Whether two lines are set in the same style, so that they can be parts
-    /// of one sentence. A title and the small grey line below it are not.
+    /// of one sentence. A title and the small grey line below it are not. Out of
+    /// focus, there is more doubt about where a letter ends.
     public func isAlike(_ other: LineLook) -> Bool {
-        max(fontSize, other.fontSize) <= 1.17 * min(fontSize, other.fontSize)
+        max(fontSize, other.fontSize) <= (darkness == nil && other.darkness == nil ? 1.17 : 1.25) * min(fontSize, other.fontSize)
             && abs(stroke - other.stroke) < 0.024
             && ink.distance(to: other.ink) < 90
     }
@@ -343,6 +344,9 @@ struct Reach {
     /// Whether nothing but the dots of i's and j's stands out above, as in
     /// "nieuw". They are not attached to anything.
     var isDotted = false
+    /// Whether nothing but commas hangs down, as in "€ 148,00". They are small,
+    /// and in one font twice as long as in another.
+    var isOnlyCommas = false
 
     init(of text: String) {
         for written in text {
@@ -358,12 +362,14 @@ struct Reach {
             switch character {
             case "g", "j", "p", "q", "y": down = max(down, 0.21)
             case "(", ")", "[", "]", "{", "}", "|", "Q": down = max(down, 0.16)
-            case ",", ";": down = max(down, 0.155)
+            case ",", ";": isOnlyCommas = true
             default: break
             }
         }
         isDotted = isDotted && up < 0.72
         if isDotted { up = 0.72 }
+        isOnlyCommas = isOnlyCommas && down == 0
+        if isOnlyCommas { down = 0.155 }
     }
 
     /// The letter under an accent, and whether there is one: é, ï, ó.
@@ -454,8 +460,15 @@ private struct Measuring {
             size = max(Double(rows.count) - 2 * added, 0.6 * Double(rows.count)) / (reach.up + reach.down)
             baseline = Double(rows.lowerBound) + added + reach.up * size
         }
-        let left = room(coverage, from: columns.lowerBound - 2, by: -1, rows)
-        let right = room(coverage, from: columns.upperBound + 1, by: 1, rows)
+        if reach.isOnlyCommas {
+            // Up to where the letters end, then, and not the commas.
+            let foot = fall(below: 0.4, of: coverage, size: size, baseline: baseline, columns)
+            let high = foot - (baseline - reach.up * size)
+            if abs(high / (reach.up * size) - 1) < 0.12 { (size, baseline) = (high / reach.up, foot) }
+        }
+        let clear = isSoft ? 1 + Int(0.08 * size) : 1
+        let left = room(coverage, from: columns.lowerBound - 1 - clear, by: -1, rows)
+        let right = room(coverage, from: columns.upperBound + clear, by: 1, rows)
         let drop = slope * (Double(columns.lowerBound) - box.midX)
         let first = words.before ? text.split(separator: " ").dropFirst().first?.first : text.first
 
@@ -1120,20 +1133,24 @@ private struct Measuring {
     /// How far the letters have run out, in pixels: how many rows it takes from
     /// full to little at the baseline, where all of them end at once.
     private func blur(of coverage: Coverage, size: Double, baseline: Double, _ columns: Range<Int>) -> Double {
+        func fall(_ share: Double) -> Double { self.fall(below: share, of: coverage, size: size, baseline: baseline, columns) }
+        // Of what is blurred evenly, that is 1.06 times how far it went.
+        return max(0, fall(0.35) - fall(0.75)) / 1.06
+    }
+
+    /// Where the letters end: how far down the ink falls below this share of
+    /// what there is in the rows of the small letters. Between two rows, if need
+    /// be.
+    private func fall(below share: Double, of coverage: Coverage, size: Double, baseline: Double, _ columns: Range<Int>) -> Double {
         let from = max(0, Int(baseline - 0.4 * size)), foot = min(height - 1, max(from, Int(baseline - 0.12 * size)))
         let full = (from...foot).reduce(0) { $0 + coverage.inRow($1, columns) } / Double(foot - from + 1)
-        /// Between two rows, where it falls below this share.
-        func fall(below share: Double) -> Double {
-            var last = coverage.inRow(foot, columns)
-            for row in foot + 1..<max(foot + 2, min(height, Int(baseline + 0.3 * size))) where row < height {
-                let ink = coverage.inRow(row, columns)
-                if ink < share * full { return Double(row) - (share * full - ink) / max(last - ink, 1e-6) }
-                last = ink
-            }
-            return baseline
+        var last = coverage.inRow(foot, columns)
+        for row in foot + 1..<max(foot + 2, min(height, Int(baseline + 0.3 * size))) where row < height {
+            let ink = coverage.inRow(row, columns)
+            if ink < share * full { return Double(row) + 1 - (share * full - ink) / max(last - ink, 1e-6) }
+            last = ink
         }
-        // Of what is blurred evenly, that is 1.06 times how far it went.
-        return max(0, fall(below: 0.35) - fall(below: 0.75)) / 1.06
+        return baseline
     }
 
     // MARK: Room
@@ -1143,10 +1160,11 @@ private struct Measuring {
     private func room(_ coverage: Coverage, from start: Int, by step: Int, _ rows: Range<Int>) -> (columns: Int, isOpen: Bool) {
         let margin = rows.count / 10
         let band = max(0, rows.lowerBound - margin)..<min(height, rows.upperBound + margin)
+        // A single one is a speck, and on a photo so are a few.
+        let specks = coverage.hasGrain ? max(1, band.count / 8) : 1
         var column = start
         while column >= 0, column < width {
-            // A single one is a speck.
-            if coverage.strangers(inColumn: column, band) > 1 { return (abs(column - start), false) }
+            if coverage.strangers(inColumn: column, band) > specks { return (abs(column - start), false) }
             column += step
         }
         return (abs(column - start), true)
