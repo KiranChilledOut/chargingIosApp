@@ -275,11 +275,15 @@ Note `LabeledSection` is not called `Section`: SwiftUI has one, used throughout
   shows nothing rather than implying the screen is clean.
 - Chat redacts the screen text, the visual reading and every message under one
   shared namespace, so one IBAN is one placeholder rather than two accounts.
-- The archive files a screen on **arrival** in the viewer, not on exit, so it
-  survives the app being killed mid-read. Reopening from History passes
-  `archivable: false` so revisiting does not file a duplicate. Its encoder and
+- The archive files a screen on **arrival** in the viewer and a conversation
+  with **every answer**, not on exit: the app can be killed mid-read, and iOS
+  ends the extension the moment it is closed. Reopening passes the `entry`, so
+  that revisiting does not file a duplicate and the conversation goes on. For a
+  while it was kept, counted in the list, and never shown again. Its encoder and
   decoder both use `.iso8601` — mismatched strategies write fine and read back
   empty.
+- `RiskBanner` stands **under** the controls in every mode. It lay on top once,
+  and of all screens it was the scam that could not be closed.
 
 ## Drawing the English
 

@@ -13,6 +13,7 @@ struct ComposeView: View {
     @State private var result: ComposeResult?
     @State private var errorMessage: String?
     @State private var isWorking = false
+    @State private var copied = false
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -53,8 +54,9 @@ struct ComposeView: View {
                             .textSelection(.enabled)
                         Button {
                             UIPasteboard.general.string = result.dutch
+                            copied = true
                         } label: {
-                            Label("Copy", systemImage: "doc.on.doc")
+                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                         }
                     }
 
@@ -85,6 +87,7 @@ struct ComposeView: View {
         errorMessage = AppEnvironment.shared.obstacle
         guard errorMessage == nil else { return }
         isWorking = true
+        copied = false
         defer { isWorking = false }
 
         do {

@@ -98,7 +98,42 @@ final class FlowTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         wait(for: app.staticTexts["History"])
         picture("10-history")
+
+        // Opened again it is as it was left, with what was asked about it.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Energy'")).firstMatch.tap()
+        wait(for: app.buttons["Ask about this screen"])
+        app.buttons["Ask about this screen"].tap()
+        wait(for: app.staticTexts["Do I have to accept this?"])
+        picture("19-reopened")
+        // The Dutch picture is not kept, so nothing may offer to show it.
+        app.buttons["Show the screen"].tap()
+        wait(for: app.buttons["Close"])
+        XCTAssertFalse(app.staticTexts["Hold anywhere to see the Dutch"].exists)
         try checkEnglish(on: overlay)
+    }
+
+    /// A warning of a scam once lay on top of the controls, and the screen it
+    /// warned about could not be closed.
+    @MainActor
+    func testAWarningLeavesTheWayOutFree() {
+        let app = launch("-scam")
+        wait(for: app.buttons["Try an example"], 30)
+        app.buttons["Try an example"].tap()
+        wait(for: app.buttons["Read as text"], 60)
+        app.buttons["Read as text"].tap()
+
+        let warning = app.buttons.matching(NSPredicate(format: "label CONTAINS 'This looks like a scam'")).firstMatch
+        wait(for: warning, 30)
+        warning.tap()
+        wait(for: app.staticTexts["It asks for your password and your PIN."])
+        picture("20-warning")
+        XCTAssertTrue(app.buttons["Close"].isHittable)
+
+        app.buttons["Show the screen"].tap()
+        picture("21-warning-on-the-screen")
+        XCTAssertTrue(app.buttons["Close"].isHittable)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 15))
     }
 
     @MainActor

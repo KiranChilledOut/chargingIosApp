@@ -45,6 +45,13 @@ public struct RiskAssessment: Codable, Hashable, Sendable {
         self.advice = advice
     }
 
+    /// What the warning says first. A model sometimes leaves the headline out,
+    /// and a warning without words is a red box nobody understands.
+    public var title: String {
+        guard headline.isEmpty else { return headline }
+        return level == .danger ? "This may be a scam" : "Be careful with this screen"
+    }
+
     /// True when there is something worth showing the user. An ordinary screen
     /// should stay silent rather than reassure — a badge on every screen is a
     /// badge nobody reads, and the one that matters disappears into the noise.

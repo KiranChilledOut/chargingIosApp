@@ -41,9 +41,6 @@ struct OverlayViewerView: View {
 
     let snapshot: LastResultStore.Snapshot
     var onDismiss: () -> Void
-    /// False when reopening something already in the archive, so revisiting a
-    /// screen does not file a second copy of it.
-    var archivable: Bool = true
 
     @State private var mode: Mode
     /// Local copy so a correction shows immediately, without a round trip.
@@ -59,6 +56,8 @@ struct OverlayViewerView: View {
     @StateObject private var chat: ChatSession
     @State private var risk: RiskAssessment?
     @State private var riskExpanded = false
+    /// Its place in History. A screen opened from there has one already; a new
+    /// one gets it on arrival.
     @State private var archiveID: UUID?
     /// Made once: explaining and the scam check send the same picture.
     @State private var prepared: Task<String?, Never>?
@@ -70,21 +69,19 @@ struct OverlayViewerView: View {
 
     private let settings = AppEnvironment.shared.settings
 
+    /// - Parameter entry: this screen in History, when it is there already. It
+    ///   goes on where it was left: no second copy, and the same conversation.
     init(
         snapshot: LastResultStore.Snapshot,
-        initialMode: Mode? = nil,
-        archivable: Bool = true,
+        entry: ArchiveEntry? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.snapshot = snapshot
-        self.archivable = archivable
         self.onDismiss = onDismiss
-        _mode = State(
-            initialValue: initialMode
-                ?? (snapshot.isMultiScreen ? .reading : .image)
-        )
+        _mode = State(initialValue: snapshot.isMultiScreen || snapshot.renderedImage == nil ? .reading : .image)
         _blocks = State(initialValue: snapshot.pairs)
-        _chat = StateObject(wrappedValue: ChatSession(snapshot: snapshot))
+        _archiveID = State(initialValue: entry?.id)
+        _chat = StateObject(wrappedValue: ChatSession(snapshot: snapshot, conversation: entry?.conversation))
     }
 
     private var image: UIImage? {
@@ -103,9 +100,18 @@ struct OverlayViewerView: View {
             case .image:
                 imageLayer
                 if showingChrome { chrome.transition(.opacity) }
+                if isWarning {
+                    // The controls come and go; it keeps the place under them.
+                    VStack(spacing: 0) {
+                        chromeBar.hidden().accessibilityHidden(true)
+                        warning
+                        Spacer(minLength: 0)
+                    }
+                }
             case .reading:
                 VStack(spacing: 0) {
                     chromeBar
+                    warning
                     ReadingModeView(
                         blocks: blocks,
                         showSource: settings.showSourceText
@@ -116,6 +122,7 @@ struct OverlayViewerView: View {
             case .explain:
                 VStack(spacing: 0) {
                     chromeBar
+                    warning
                     ExplanationView(
                         explanation: explanation ?? ScreenExplanation(summary: ""),
                         isLoading: isExplaining,
@@ -126,12 +133,9 @@ struct OverlayViewerView: View {
             case .chat:
                 VStack(spacing: 0) {
                     chromeBar
+                    warning
                     ChatView(session: chat)
                 }
-            }
-
-            if let risk, risk.isWorthSurfacing {
-                RiskBanner(assessment: risk, expanded: $riskExpanded)
             }
         }
         .statusBarHidden(mode == .image)
@@ -163,15 +167,16 @@ struct OverlayViewerView: View {
 
             // Filed on arrival rather than on the way out, so a screen
             // survives the app being killed while you are still reading it.
-            if archivable, archiveID == nil {
+            if archiveID == nil {
                 archiveID = ArchiveStore.save(snapshot: snapshot)?.id
             }
         }
-        .onDisappear {
-            chromeHideTask?.cancel()
-            if let archiveID, !chat.isEmpty {
-                ArchiveStore.update(id: archiveID, conversation: chat.conversation)
-            }
+        .onDisappear { chromeHideTask?.cancel() }
+        .onChange(of: chat.isAnswering) { _, answering in
+            // Kept as it comes in, for the same reason. In the share sheet
+            // there is no later: iOS ends the extension when it is closed.
+            guard !answering, let archiveID, !chat.isEmpty else { return }
+            ArchiveStore.update(id: archiveID, conversation: chat.conversation)
         }
         .onChange(of: mode) { _, _ in
             // Reading and explain keep their bar; only the image gets out of
@@ -216,8 +221,12 @@ struct OverlayViewerView: View {
                     .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30) {
                         // Completion is unused; peeking is driven by `pressing`.
                     } onPressingChanged: { pressing in
-                        showingOriginal = pressing
+                        // History keeps the English picture, not the Dutch.
+                        showingOriginal = pressing && snapshot.originalImage != nil
                     }
+                    .accessibilityLabel(
+                        blocks.map { showingOriginal ? $0.sourceText : $0.translatedText }.joined(separator: "\n")
+                    )
             } else {
                 ContentUnavailableView(
                     "No image",
@@ -232,16 +241,27 @@ struct OverlayViewerView: View {
 
     // MARK: - Chrome
 
+    private var isWarning: Bool { risk?.isWorthSurfacing == true }
+
+    @ViewBuilder
+    private var warning: some View {
+        if let risk, isWarning {
+            RiskBanner(assessment: risk, expanded: $riskExpanded)
+        }
+    }
+
     private var chrome: some View {
         VStack {
             chromeBar
             Spacer()
-            Text(hintText)
-                .font(Theme.Typeface.caption)
-                .padding(.horizontal, Theme.Space.m)
-                .padding(.vertical, Theme.Space.s)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, Theme.Space.xl)
+            if let hintText {
+                Text(hintText)
+                    .font(Theme.Typeface.caption)
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, Theme.Space.xl)
+            }
         }
         // Dark glass with white on it, whatever the screen underneath looks
         // like. In the accent colour the controls vanished on a green header.
@@ -257,13 +277,13 @@ struct OverlayViewerView: View {
     /// banner is gone, and this is now the only place the redaction behaviour
     /// is visible, which is worth a couple of seconds of screen space on the
     /// screens where it actually happened.
-    private var hintText: String {
+    private var hintText: String? {
         if showingOriginal { return "Original" }
         if snapshot.redactedCount > 0 {
             let noun = snapshot.redactedCount == 1 ? "detail" : "details"
             return "\(snapshot.redactedCount) personal \(noun) masked before sending"
         }
-        return "Hold anywhere to see the Dutch"
+        return snapshot.originalImage == nil ? nil : "Hold anywhere to see the Dutch"
     }
 
     private var chromeBar: some View {
@@ -357,7 +377,7 @@ struct OverlayViewerView: View {
     private func revealChrome(toggling: Bool = false) {
         chromeHideTask?.cancel()
 
-        if toggling, showingChrome {
+        if toggling, showingChrome, !keepsChrome {
             withAnimation { showingChrome = false }
             return
         }
@@ -365,9 +385,14 @@ struct OverlayViewerView: View {
         scheduleChromeHide()
     }
 
+    /// Someone who does not see the controls go would not know to tap for them.
+    private var keepsChrome: Bool {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+    }
+
     private func scheduleChromeHide() {
         chromeHideTask?.cancel()
-        guard mode == .image else { return }
+        guard mode == .image, !keepsChrome else { return }
 
         chromeHideTask = Task { @MainActor in
             // Long enough to be noticed. The mode picker lives in this bar, so
@@ -450,7 +475,7 @@ struct OverlayViewerView: View {
                 imageBase64: picture,
                 visionModel: environment.visionChain
             ).value
-            risk = assessment
+            withAnimation(Theme.Motion.settle) { risk = assessment }
 
             if assessment.isWorthSurfacing {
                 UINotificationFeedbackGenerator().notificationOccurred(

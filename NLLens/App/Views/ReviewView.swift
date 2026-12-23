@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import PhotosUI
 import NLLensCore
@@ -16,10 +17,19 @@ struct ReviewView: View {
     @State private var isLoading = true
     @State private var pickedItem: PhotosPickerItem?
     @State private var showingCamera = false
+    @State private var cameraRefused = false
     @State private var errorMessage: String?
-    @State private var isViewing = false
+    @State private var viewing: Viewing?
     @ObservedObject private var presenter = OverlayPresenter.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+
+    /// The last screen, opened again, and its place in History.
+    private struct Viewing: Identifiable {
+        let id = UUID()
+        let snapshot: LastResultStore.Snapshot
+        let entry: ArchiveEntry?
+    }
 
     var body: some View {
         NavigationStack {
@@ -87,13 +97,19 @@ struct ReviewView: View {
                 }
                 .ignoresSafeArea()
             }
-            .fullScreenCover(isPresented: $isViewing) {
-                if let snapshot {
-                    OverlayViewerView(snapshot: snapshot, archivable: false) {
-                        isViewing = false
-                        Task { await reload() }
-                    }
+            .fullScreenCover(item: $viewing) { opened in
+                OverlayViewerView(snapshot: opened.snapshot, entry: opened.entry) {
+                    viewing = nil
+                    Task { await reload() }
                 }
+            }
+            .alert("NL Lens may not use the camera", isPresented: $cameraRefused) {
+                Button("Open Settings") {
+                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Allow it in Settings to photograph a letter. A photo you already have works too.")
             }
             .sheet(item: $editing) { block in
                 CorrectionSheet(
@@ -122,7 +138,7 @@ struct ReviewView: View {
             if let image = showingOriginal
                 ? snapshot.originalImage : snapshot.renderedImage {
                 Button {
-                    isViewing = true
+                    viewing = Viewing(snapshot: snapshot, entry: ArchiveStore.entry(for: snapshot.pairs))
                 } label: {
                     Image(uiImage: image)
                         .resizable()
@@ -168,7 +184,17 @@ struct ReviewView: View {
         isLoading = false
     }
 
-    private func openCamera() { showingCamera = true }
+    /// iOS asks the first time. After a no its camera opens all the same,
+    /// black and without a word, so the word is here.
+    private func openCamera() {
+        Task {
+            if await AVCaptureDevice.requestAccess(for: .video) {
+                showingCamera = true
+            } else {
+                cameraRefused = true
+            }
+        }
+    }
 
     private func tryExample() {
         guard let example = UIImage(named: "Example") else { return }

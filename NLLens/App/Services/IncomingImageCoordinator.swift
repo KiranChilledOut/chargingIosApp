@@ -23,8 +23,13 @@ final class IncomingImageCoordinator {
     private init() {}
 
     func handle(url: URL) {
-        guard let image = Self.loadImage(at: url) else { return }
+        let image = Self.loadImage(at: url)
         Self.discardInboxCopy(at: url)
+        guard let image else {
+            // Says that it could not be read, instead of nothing at all.
+            Task { await TranslationRun.start([UIImage]()) }
+            return
+        }
 
         buffered.append(image)
         drainTask?.cancel()

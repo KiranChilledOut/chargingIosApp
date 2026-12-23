@@ -8,6 +8,7 @@ struct HistoryView: View {
     @State private var query = ""
     @State private var opened: ArchiveEntry?
     @State private var confirmingClear = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var results: [ArchiveEntry] {
         ArchiveStore.search(query, in: entries)
@@ -50,10 +51,17 @@ struct HistoryView: View {
                 Text("Every saved screen and conversation will be lost.")
             }
             .fullScreenCover(item: $opened) { entry in
-                ArchivedScreenView(entry: entry) { opened = nil }
+                ArchivedScreenView(entry: entry) {
+                    opened = nil
+                    reload()
+                }
             }
             .task { reload() }
             .refreshable { reload() }
+            // The share-sheet extension may have added something meanwhile.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { reload() }
+            }
         }
     }
 
@@ -114,7 +122,7 @@ private struct HistoryRow: View {
 
     @ViewBuilder
     private var thumbnail: some View {
-        if let image = ArchiveStore.image(for: entry) {
+        if let image = ArchiveStore.thumbnail(for: entry) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -137,8 +145,8 @@ private struct HistoryRow: View {
     }
 }
 
-/// Reopens an archived screen with everything the viewer can do — the image,
-/// the text, an explanation, and the conversation as it was left.
+/// Reopens an archived screen as it was left: the image, the text and the
+/// conversation, which goes on from there.
 private struct ArchivedScreenView: View {
     let entry: ArchiveEntry
     var onDismiss: () -> Void
@@ -151,14 +159,14 @@ private struct ArchivedScreenView: View {
                 pairs: pairs,
                 createdAt: entry.createdAt
             ),
-            archivable: false,
+            entry: entry,
             onDismiss: onDismiss
         )
     }
 
     /// The archive keeps text, not geometry, so the blocks are reconstructed
-    /// flat. Reading, explaining and asking all work; drawing an overlay does
-    /// not, which is why no original image is offered.
+    /// flat. Reading and asking work. Drawing an overlay does not, and nor does
+    /// explaining: that needs the Dutch picture, which is not kept.
     private var pairs: [TranslatedBlock] {
         let english = entry.englishText.components(separatedBy: "\n")
         let dutch = entry.dutchText.components(separatedBy: "\n")

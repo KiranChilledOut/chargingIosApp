@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 import NLLensCore
 
@@ -101,11 +102,37 @@ public enum ArchiveStore {
         }
     }
 
+    /// The entry of a screen that was translated before. Found by its Dutch,
+    /// because the English may have been corrected since.
+    public static func entry(for pairs: [TranslatedBlock]) -> ArchiveEntry? {
+        let dutch = pairs.map(\.sourceText).joined(separator: "\n")
+        return all().first { $0.dutchText == dutch }
+    }
+
     public static func image(for entry: ArchiveEntry) -> UIImage? {
         guard entry.hasImage,
               let data = try? Data(contentsOf: imageURL(for: entry.id)) else { return nil }
         return UIImage(data: data)
     }
+
+    /// For the list. A screenful of rows, each opening a whole screenshot to
+    /// show it the size of a stamp, does not scroll smoothly.
+    static func thumbnail(for entry: ArchiveEntry) -> UIImage? {
+        guard entry.hasImage else { return nil }
+        let key = entry.id.uuidString as NSString
+        if let kept = thumbnails.object(forKey: key) { return kept }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 400,
+        ]
+        guard let file = CGImageSourceCreateWithURL(imageURL(for: entry.id) as CFURL, nil),
+              let small = CGImageSourceCreateThumbnailAtIndex(file, 0, options as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: small)
+        thumbnails.setObject(image, forKey: key)
+        return image
+    }
+
+    private static let thumbnails = NSCache<NSString, UIImage>()
 
     // MARK: - Writing
 

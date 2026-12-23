@@ -113,7 +113,9 @@ struct DemoServer: HTTPTransport {
 
         let system = messages.first?["content"] as? String ?? ""
         if system == Prompts.explainSystem { return explanation }
-        if system == Prompts.riskSystem { return #"{"level":"fine","signals":[],"advice":""}"# }
+        if system == Prompts.riskSystem {
+            return ProcessInfo.processInfo.arguments.contains("-scam") ? warning : #"{"level":"fine","signals":[],"advice":""}"#
+        }
         if system == Prompts.searchPlanSystem { return #"{"query":"termijnbedrag energie weigeren","needs_search":true,"reason":"rules"}"# }
         if system == Prompts.memorySystem { return #"{"facts":[{"key":"energy-amount","label":"Energy, per month","value":"€ 176 from February 2027"}]}"# }
         if system == Prompts.translateSystem, let text = last["content"] as? String, let runs = runs(in: text) {
@@ -133,6 +135,13 @@ struct DemoServer: HTTPTransport {
     {"summary":"Your energy company wants to raise your monthly payment from € 148 to € 176.",
      "actions":["Decide before 15 January 2027 whether you agree.","Tap Agree to accept, or Change the amount to ask for a different one."],
      "warnings":["A box is already ticked that extends your contract by one year. Untick it if you do not want that.","The new amount starts on 1 February 2027."]}
+    """
+
+    /// With `-scam`, to see what a warning does to the rest of the screen.
+    private static let warning = """
+    {"level":"danger","headline":"This looks like a scam",
+     "signals":["It asks for your password and your PIN.","The address is not that of your energy company."],
+     "advice":"Do not fill in anything. Open the company's own app instead."}
     """
 
     private static func runs(in text: String) -> [(id: Int, nl: String)]? {

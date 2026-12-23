@@ -49,6 +49,13 @@ final class RiskAssessmentTests: XCTestCase {
         XCTAssertEqual(result.level, .caution)
     }
 
+    func testAWarningAlwaysHasWords() {
+        XCTAssertEqual(RiskAssessment(level: .danger, headline: "Fake bank page").title, "Fake bank page")
+        for level in [RiskAssessment.Level.danger, .caution] {
+            XCTAssertFalse(RiskAssessment(level: level, headline: "").title.isEmpty)
+        }
+    }
+
     func testAlternateKeys() throws {
         let result = try decode("""
         {"risk":"high","summary":"Fake bank page","reasons":["Asks for your PIN"],

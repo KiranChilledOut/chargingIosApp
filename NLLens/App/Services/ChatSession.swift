@@ -33,8 +33,17 @@ final class ChatSession: ObservableObject {
 
     private let environment: AppEnvironment
 
-    init(snapshot: LastResultStore.Snapshot, environment: AppEnvironment = .shared) {
+    /// - Parameter conversation: what was said about this screen before, to go
+    ///   on with.
+    init(
+        snapshot: LastResultStore.Snapshot, conversation earlier: ScreenConversation? = nil,
+        environment: AppEnvironment = .shared
+    ) {
         self.environment = environment
+        if let earlier {
+            conversation = earlier
+            return
+        }
 
         // The screen's English text is the grounding, and the Dutch behind it
         // is what the term index is matched against — terms have to be found
