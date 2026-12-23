@@ -262,7 +262,9 @@ struct Reach {
     var down = 0.0
 
     init(of text: String) {
-        for character in text {
+        for written in text {
+            let (character, hasAccent) = Self.letter(written)
+            if hasAccent { up = max(up, character.isUppercase ? 0.95 : 0.75) }
             switch character {
             case "b", "d", "f", "h", "k", "l", "ß", "(", ")", "[", "]", "{", "}", "|", "/", "\\": up = max(up, 0.74)
             case "t": up = max(up, 0.65)
@@ -278,15 +280,22 @@ struct Reach {
         }
     }
 
+    /// The letter under an accent, and whether there is one: é, ï, ó.
+    private static func letter(_ written: Character) -> (Character, hasAccent: Bool) {
+        guard !written.isASCII else { return (written, false) }
+        let parts = String(written).decomposedStringWithCanonicalMapping.unicodeScalars
+        guard parts.count > 1, let first = parts.first else { return (written, false) }
+        return (Character(first), true)
+    }
+
     /// The white in front of a letter: most before an upright stroke, less
     /// before a round one, next to none before a slanted one.
-    static func bearing(of letter: Character?) -> Double {
-        switch letter {
-        case let letter? where "BDEFHIKLMNPRUbhiklmnpru".contains(letter): return 0.08
-        case let letter? where "CGOQcdegoqséèëó€".contains(letter): return 0.05
-        case "j": return -0.02
-        default: return 0.02
-        }
+    static func bearing(of written: Character?) -> Double {
+        guard let written else { return 0 }
+        let letter = letter(written).0
+        if "BDEFHIKLMNPRUbhiklmnpru".contains(letter) { return 0.08 }
+        if "CGOQcdegoqs€".contains(letter) { return 0.05 }
+        return letter == "j" ? -0.02 : 0.02
     }
 }
 
