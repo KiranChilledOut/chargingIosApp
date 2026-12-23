@@ -1,0 +1,111 @@
+# Publishing NL Lens
+
+From this folder to the App Store. The first time takes an afternoon, most of
+it in App Store Connect.
+
+You need a Mac with Xcode 26 or newer, your paid Apple Developer account,
+[Node.js](https://nodejs.org) 22 or newer, a free
+[Cloudflare](https://dash.cloudflare.com/sign-up) account, and your Nebius and
+Tavily keys.
+
+## 1. Put your server online
+
+```bash
+cd NLLens
+./setup.sh
+```
+
+It asks for your Apple team, a bundle ID, the name and email address for the
+privacy policy, and your two keys. The keys go to your server and nowhere else:
+not into the app, not into a file on your Mac.
+
+Before you answer its question about Nebius, turn on **Zero Data Retention** in
+your Nebius Token Factory account, on your profile page. Without it Nebius
+keeps what people send, and your privacy policy has to say so.
+
+Then open the privacy policy it links to and read it. It is published in your
+name.
+
+## 2. Run it on your own iPhone
+
+Open `NLLens.xcodeproj`, choose your iPhone at the top, and press **⌘R**. This
+also registers the app with Apple. On the phone:
+
+1. Tap Continue, then **Allow cloud AI**.
+2. Tap **Try an example**. If that translates, your phone, your server and
+   Nebius are all talking to each other.
+3. Take a screenshot anywhere, tap its preview, **Share**, **Translate to
+   English**. It should open on top.
+4. In Settings there should be no "Today's free AI" bar: your own phone has no
+   limit. If there is one, your version of iOS does not tell the server that
+   this is a developer's build. Tell it yourself, with the Support ID from the
+   bottom of Settings:
+
+   ```bash
+   server/phone.sh owner AB12-CD34
+   ```
+
+## 3. Upload it
+
+1. At the top of Xcode, choose **Any iOS Device (arm64)** instead of your phone.
+2. **Product › Archive**. A window opens with the archive in it.
+3. Right-click it, **Show in Finder**, and check it. Type the first part, drag
+   the archive into the Terminal window, press Enter:
+
+   ```bash
+   Scripts/check-store-build.py
+   ```
+
+   It should say "Ready", with no keys and no key screens.
+4. Back in Xcode: **Distribute App › App Store Connect › Upload**.
+
+For every later upload, first raise `CURRENT_PROJECT_VERSION` in
+`Config/NLLens.xcconfig`. Apple refuses a number it has seen.
+
+## 4. Fill in App Store Connect
+
+At [appstoreconnect.apple.com](https://appstoreconnect.apple.com), **Apps › + ›
+New App**. Choose iOS, English, and your bundle ID from the list. SKU can be
+anything, such as `nllens`.
+
+[AppStore/LISTING.md](AppStore/LISTING.md) has every text and every answer.
+Three things that are not in it:
+
+- **Business › Agreements** must show the free apps agreement as active.
+- **Digital Services Act**: to be in the EU stores you say whether you are a
+  trader. That depends on why you publish the app and is yours to decide. If you
+  are, your address, phone number and email are shown on the app's page.
+- An individual account shows **your legal name** as the seller.
+
+## 5. Try it as a stranger would, then submit
+
+Under **TestFlight**, add yourself and one other person, and install NL Lens
+from the TestFlight app. This is the first copy that goes through everything a
+customer's does, so do it before you submit: welcome screen, example, share
+sheet, a photo of a letter.
+
+If it works there, go to the version page, choose the build, and **Submit for
+Review**.
+
+## Afterwards
+
+**What it costs.** About $3 a day at most with the limits as they are, whatever
+happens: then it stops for everyone but you until midnight UTC. One person can use at
+most $0.10 a day, about 20 screens or questions. Both are in
+`server/wrangler.toml`; change them and run `./setup.sh` again. A typical screen
+costs about half a cent. These are estimates from Nebius's prices in December
+2026: look at your real bill after the first week.
+
+**Seeing what goes wrong.** `cd server && npx wrangler@4 tail -c
+wrangler.local.toml` shows errors as they happen: an empty Nebius account, a
+retired model. Never what anyone wrote.
+
+**Changing a key.** Run `./setup.sh` again and say yes when it asks. Nothing in
+the app changes, and nobody has to update.
+
+**Someone abusing it.** `server/phone.sh block AB12-CD34`, with their Support
+ID. `server/phone.sh today` lists today's heaviest users.
+
+**A model Nebius retires.** The server checks once a day and moves to the
+model's successor. If there is none it says so in its log; choose another in
+`server/wrangler.toml` and run `./setup.sh`.

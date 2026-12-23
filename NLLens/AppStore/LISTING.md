@@ -1,0 +1,124 @@
+# App Store listing
+
+Everything App Store Connect asks for, ready to paste. The numbers are Apple's
+limits. Change what you like, but keep it true: App Review compares it with
+the app.
+
+## Name (30)
+
+```
+NL Lens: Dutch to English
+```
+
+If someone else has it by then, try `NL Lens – Read Dutch`. The name under the
+icon stays "NL Lens" either way.
+
+## Subtitle (30)
+
+```
+Understand Dutch apps & post
+```
+
+## Promotional text (170)
+
+```
+Dutch apps, letters and forms in English, right where the Dutch was. See what a screen wants from you, by when, and what it costs, without leaving the app you are in.
+```
+
+## Description (4000)
+
+```
+Living with Dutch apps, letters and forms you cannot quite read? NL Lens shows them in English.
+
+ON TOP OF THE APP YOU ARE IN
+Take a screenshot, tap Share, then Translate to English. The English version opens over the app you were using, drawn where the Dutch was, so you still know which button is which. Close it and you are back where you were.
+
+KNOW WHAT IT WANTS
+Explain tells you what a screen is asking: what to do, by when, what it costs, and the box that was already ticked for you.
+
+ASK ABOUT IT
+"Do I have to accept this?" "Is that a normal amount?" Ask in English and get an answer about the screen in front of you. Rates, prices and rules change every year, so it can look them up before it answers.
+
+LETTERS TOO
+Photograph a letter from the council, the tax office or your landlord and read it in English.
+
+WRITE BACK
+Say it in English and get natural Dutch, formal or informal, ready to paste.
+
+A SECOND LOOK FOR SCAMS
+NL Lens checks what you translate for the signs of a scam and speaks up when something seems wrong.
+
+ALSO
+- Joins several screenshots into one text, for pages longer than a screen
+- Keeps what you have translated, searchable in English
+- Remembers your corrections, so a mistake is fixed once
+- Works with a double tap on the back of your iPhone, through Shortcuts
+
+YOUR PRIVACY
+No account, no ads, no tracking. You choose how it translates: with cloud AI, or only on your iPhone, where nothing is sent. With cloud AI, the app looks for bank account, BSN and card numbers, email addresses and phone numbers and hides them before anything leaves your phone. Your history stays on your iPhone.
+
+Cloud AI is free, up to a fair amount each day. Translating on your iPhone has no limit.
+
+Translations and explanations are made by AI and can be wrong. Check anything that costs money, has a deadline or is legally binding. NL Lens is not affiliated with any government body, bank or company whose screens you translate with it.
+```
+
+## Keywords (100)
+
+```
+translate,translator,nederlands,screenshot,letter,form,expat,netherlands,holland,photo,ocr,scam
+```
+
+## Categories
+
+Primary **Utilities**, secondary **Reference**.
+
+## Addresses
+
+`./setup.sh` prints both.
+
+- Support URL: `https://YOUR-SERVER/support`
+- Privacy Policy URL: `https://YOUR-SERVER/privacy`
+
+## App Privacy
+
+"Do you or your third-party partners collect data from this app?" **Yes.**
+These four, and nothing else. They match `PrivacyInfo.xcprivacy` in the app.
+
+| Data type | Why it is on the list | Used for | Linked to identity | Tracking |
+|---|---|---|---|---|
+| Photos or Videos | the picture, for Explain and the scam check | App Functionality | No | No |
+| Other User Content | the text of a screen, questions | App Functionality | No | No |
+| User ID | the random number for each copy of the app | App Functionality | No | No |
+| Other Usage Data | how much AI a copy used today | App Functionality | No | No |
+
+## Age rating
+
+**None** or **No** to everything. Three that make people hesitate:
+
+- Unrestricted Web Access: **No**. Links open one page; there is no address bar.
+- User-Generated Content, Messaging and Chat: **No**. Questions go to an AI,
+  never to other people.
+- Medical or Treatment Information: **No**.
+
+## App Review information
+
+Sign-in required: **No**. Contact details: yours; only Apple sees them.
+
+Notes:
+
+```
+No account is needed.
+
+To try it: open the app, tap Continue, then Allow cloud AI. On the first screen, tap "Try an example". It translates a fictional Dutch energy company's message. Use the controls at the top right to read it as text, have it explained, and ask about it.
+
+To try it from another app: take a screenshot, tap its preview, tap Share, then "Translate to English". The result opens on top.
+
+Cloud AI and consent (5.1.2(i)): before anything is sent, the app explains what is sent and names the recipients (Nebius, a third-party AI provider, and Tavily for web lookups) and asks for permission. Choosing "No, only on this iPhone" uses Apple's Translation framework and sends nothing. The choice can be changed in Settings at any time.
+
+Requests go through our own server, which uses App Attest to accept genuine copies of the app only. It will not work on a jailbroken device or in a simulator.
+```
+
+## Screenshots
+
+In `AppStore/screenshots`. Drag each folder's pictures into the size of the
+same name. They are the app itself, with the fictional example in it.

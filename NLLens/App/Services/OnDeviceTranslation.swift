@@ -5,9 +5,11 @@ import NLLensCore
 /// Translates with Apple's own translator, for when nothing may leave the
 /// phone.
 ///
-/// A view, because Apple hands its translator to a view on screen and to
-/// nothing else. That has an upside: the first time, iOS itself offers to
-/// download Dutch.
+/// A view, because that is how Apple hands out its translator, and because
+/// iOS itself then offers to download Dutch the first time. Since iOS 26 there
+/// is a way without one for languages that are already there. It goes first:
+/// in the share sheet, where iOS cannot put up an offer, it may be the only
+/// one that works.
 struct OnDeviceRunView: View {
 
     let images: [UIImage]
@@ -26,10 +28,15 @@ struct OnDeviceRunView: View {
         .translationTask(configuration) { session in
             await run(session)
         }
-        .onAppear {
-            configuration = TranslationSession.Configuration(
-                source: Locale.Language(identifier: "nl"), target: Locale.Language(identifier: "en")
-            )
+        .task {
+            let dutch = Locale.Language(identifier: "nl")
+            let english = Locale.Language(identifier: "en")
+            if #available(iOS 26.0, *),
+               await LanguageAvailability().status(from: dutch, to: english) == .installed {
+                await run(TranslationSession(installedSource: dutch, target: english))
+            } else {
+                configuration = TranslationSession.Configuration(source: dutch, target: english)
+            }
         }
     }
 

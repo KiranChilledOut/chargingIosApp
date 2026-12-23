@@ -29,6 +29,9 @@ final class ThisPhone: PhoneIdentity, @unchecked Sendable {
         } catch let error as RelayError {
             throw error
         } catch {
+            // Only the app replaces the key. The extension borrows it, and
+            // must not throw it away because of trouble of its own.
+            guard !BuildSettings.isExtension else { throw RelayError.openAppFirst }
             // A key this Enclave cannot use, from a phone that was restored or
             // repaired. A new one takes its place and enrols itself.
             lock.withLock {
@@ -44,11 +47,14 @@ final class ThisPhone: PhoneIdentity, @unchecked Sendable {
     private func key() throws -> Key {
         try lock.withLock {
             if let loaded { return loaded }
-            if let saved = Keychain.data(for: .phoneKey), let key = try? Key(saved) {
-                loaded = key
-                return key
+            if let saved = Keychain.data(for: .phoneKey) {
+                if let key = try? Key(saved) {
+                    loaded = key
+                    return key
+                }
+                guard !BuildSettings.isExtension else { throw RelayError.openAppFirst }
+                Keychain.delete(.phoneKey)
             }
-            Keychain.delete(.phoneKey)
             // Whichever of the app and the extension stores one first, both
             // go on with that one.
             guard let made = try? Key(), let stored = Keychain.dataOnce(made.saved, for: .phoneKey) else {

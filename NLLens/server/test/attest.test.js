@@ -78,7 +78,7 @@ const made = (options = {}) => {
 
 test('accepts how the app is really installed, and says which', async () => {
   for (const category of [2, 3, 4, 5]) assert.equal((await verifyAttestation(made({ category }))).category, category);
-  // iOS before 27 does not say.
+  // Older versions of iOS do not say.
   assert.equal((await verifyAttestation(made({ withExtensions: false }))).category, undefined);
   for (const category of [0, 1, 6, 10]) await refused(made({ category }), /accepted source/);
 });

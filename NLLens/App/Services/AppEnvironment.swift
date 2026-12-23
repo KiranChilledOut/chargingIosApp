@@ -271,15 +271,32 @@ public final class AppEnvironment: @unchecked Sendable {
         return nil
     }
 
-    /// Enrols this phone ahead of the first request, so that one is not kept
-    /// waiting. A failure is no matter: any request enrols it if it has to.
+    /// Makes sure the server knows this phone before it is asked for
+    /// anything, so the first translation is not kept waiting. A failure is no
+    /// matter: any request sees to it if it has to.
+    ///
+    /// It asks how the phone stands rather than enrolling it. That enrols one
+    /// the server does not know and leaves the rest alone. Apple watches how
+    /// often a phone asks to be vouched for, and once is right.
     public func introducePhone() {
         #if DEBUG
         // A simulator cannot be vouched for, and the demo does not ask.
         guard !Demo.isOn else { return }
         #endif
         guard case .relay(let relay) = access, usesCloudAI else { return }
-        Task.detached(priority: .utility) { try? await relay.transport.enrol() }
+        Task.detached(priority: .utility) {
+            let account = try? await relay.transport.account()
+            #if OWNER_BUILD
+            // A phone that had the App Store version first is known as anyone
+            // else's. This build is signed as the developer's own, which the
+            // server can only see by looking again. Once.
+            let known = "nllens.shownAsOwner"
+            if account?.limited == true, !UserDefaults.standard.bool(forKey: known),
+               (try? await relay.transport.enrol()) != nil {
+                UserDefaults.standard.set(true, forKey: known)
+            }
+            #endif
+        }
     }
 
     /// How much of today is left. Nil for a build with its own key.

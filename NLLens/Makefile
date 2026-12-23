@@ -8,8 +8,11 @@
 project:
 	xcodegen generate
 
+# The core, the server, and the two together.
 test:
 	swift test
+	node --test server/test/*.test.js
+	server/e2e/run.sh
 
 # Verifies your Nebius key and model with the exact request the app sends.
 #   NEBIUS_API_KEY=... make smoke
@@ -17,7 +20,7 @@ smoke:
 	./scripts/smoke-test.sh
 
 clean:
-	rm -rf .build NLLens.xcodeproj
+	rm -rf .build server/e2e/.build
 
-open: project
+open:
 	open NLLens.xcodeproj

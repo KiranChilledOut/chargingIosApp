@@ -1,51 +1,91 @@
 # NL Lens — working context
 
 An iOS app that translates Dutch app screens to English. Read `README.md` for
-what it does and how it is set up; this file is about working on the code.
+what it does and `PUBLISH.md` for how it is set up and released; this file is
+about working on the code.
 
-## Immediate state
+## What is checked, and what is not
 
-**`Sources/NLLensCore` is verified. `App/` has never been compiled.**
+GitHub Actions (`.github/workflows/ios-build.yml`) runs on every push: the core
+and the server on Linux, the two talking to each other (`server/e2e`), an App
+Store build taken apart (`Scripts/check-store-build.py`), and the app and its
+extension driven through a simulator, with pictures as an artifact.
 
-The whole thing was written in a Linux container with no iOS SDK. The core is
-a plain Swift package, so it was compiled and tested there (96 tests, no
-warnings). Everything under `App/` — Vision, App Intents, SwiftUI, UIKit —
-could only be parsed and hand-audited. It has never been through a
-type-checker and has never run on a device.
+**No simulator can answer for these, so try them on a phone after touching
+them:** App Attest (`ThisPhone.attest`; there is none in a simulator), Apple's
+on-device translator (none either), the camera, and the extension's memory
+limit with several large pictures.
 
-**So the first job on a Mac is getting `App/` to compile.** Expect real errors.
-That is anticipated, not a sign something is deeply wrong.
-
-## Verify
-
-Compile the app without needing a device, a team, or signing:
+Locally:
 
 ```bash
+swift test                          # the core
+node --test server/test/*.test.js   # the server
+server/e2e/run.sh                   # both, with real signatures over HTTP
 xcodebuild -project NLLens.xcodeproj -scheme NLLens \
-  -destination 'generic/platform=iOS Simulator' \
-  CODE_SIGNING_ALLOWED=NO build
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY=- test
 ```
 
-That is the fastest loop for shaking out compile errors — use it, not a device
-build, until it passes. Then:
+`CODE_SIGN_IDENTITY=-`, not `CODE_SIGNING_ALLOWED=NO`: the App Group comes from
+the entitlements in the signature, and without it the extension shares nothing.
 
-```bash
-swift test    # core, 96 tests, must stay green
-```
+## The App Store version holds no key
 
-Only after both pass is a device build worth attempting.
+Anything inside an app can be read out of it, so nothing inside this one is
+worth reading. The keys are on the Worker in `server/`; the app proves itself.
 
-## Where errors are most likely
+- **App Attest once, then a Secure Enclave key.** `RelayTransport` (Core) has
+  the protocol, `ThisPhone` (App) the hardware. Apple's service does not work
+  in an extension, which is why requests are not signed with App Attest itself:
+  the app has its own Enclave key vouched for, keeps it in the App Group's
+  keychain, and the extension signs with the same one.
+- **What Apple signs includes that key.** Without it, a genuine statement could
+  be replayed next to someone else's key. `relay.test.js` has the attack.
+- **The text that is signed is pinned on both sides** by
+  `server/test/signing-vector.json`. Change it in one place and one of the two
+  test suites fails.
+- **The server rebuilds each request** from the fields it knows instead of
+  passing it on, so a duplicate or escaped JSON key cannot carry a second
+  model past the check.
+- **The app never names a model.** It asks for `text-1`; the server decides
+  which that is, so a retirement is fixed for everyone without an update. The
+  model settings and `ModelCatalog` are for builds with a key of their own.
+- **The limits are in dollars**, reserved before a request and corrected after,
+  so requests sent side by side cannot slip under together.
+- **A build signed with the owner's developer certificate gets no limit.** The
+  attestation says how a copy was installed on newer versions of iOS (it does on
+  27, in Apple's own sample); `server/phone.sh owner` does it by hand.
+- **Enrol once.** Apple counts how often a phone asks to be vouched for.
+  `introducePhone` asks for the account, which enrols only a phone the server
+  does not know; calling `enrol` at launch would do it every time.
 
-In rough order of probability:
+`OWNER_BUILD` (Debug builds, and the SideStore .ipa) compiles in the screen for
+typing a key. Keep everything about keys inside `#if OWNER_BUILD`: a store build
+must not contain it, hidden or otherwise, and `check-store-build.py` fails one
+that does. A Release build without `RELAY_HOST` is refused by a build phase.
 
-1. **App Intents.** `IntentFile.data` access, `@Parameter` with
-   `supportedContentTypes`, `AppShortcutsProvider` phrase syntax, and
-   `IntentDescription(_:categoryName:)`. These shift between SDK versions.
-2. **`OnDeviceTranslation.swift`** — the iOS 18 `TranslationSession` batch API
-   (`TranslationSession.Request`, `session.translate(batch:)`,
-   `response.clientIdentifier`). Least certain code in the project.
-3. **SwiftUI availability/API drift** in the four views.
+## Nothing is sent before a yes
+
+App Review guideline 5.1.2(i) wants the third-party AI named and permission
+asked before anything is shared. `AppEnvironment.pipeline()` is the one place
+that decides, from `usesCloudAI`; no screen has to remember to check. Raise
+`agreementVersion` when the app starts sending something new, and change
+`server/src/pages.js` (the privacy policy) and both `PrivacyInfo.xcprivacy` in
+the same commit.
+
+`obstacle` is the sentence to show when the AI cannot be asked. Use it rather
+than writing another one.
+
+## Pictures are covered as well as text
+
+Explain and the scam check send the picture. `Picture.forAI` reads it again,
+covers what `Redactor.lookalikes` finds, and throws rather than send one it
+could not check. For a while only the text was masked while Settings said
+everything was. Never send `snapshot.originalImage` any other way.
+
+`lookalikes` ignores check digits where `redact` insists on them: a misread
+digit makes an IBAN fail its check, but in the picture the right one is still
+there to be read.
 
 ## Things that look like bugs but are not
 
@@ -63,30 +103,53 @@ each has a test pinning it:
   Latin script fine; it is the language-correction pass that mangles Dutch
   words. The LLM repairs the remaining noise. Turning correction back on makes
   output worse, not better.
-- **No App Group entitlement.** Deliberate — an unprovisioned entitlement is
-  the most common reason a personal build fails to sign, and the cache falls
-  back to Application Support without one. Do not add one unless an extension
-  actually needs shared storage.
 - **`NLLensSnippetView` is one type with a `Content` enum** rather than four
   view structs. App Intents declare their snippet as an opaque `some View`, so
   every branch of `perform()` must return the *same* concrete type. Splitting
   it back into separate views will not compile.
 
-## Two presentation modes
+## One way through, however a picture arrives
 
-`TranslateScreenshotIntent` (`openAppWhenRun = false`) returns a Shortcuts
-snippet and never leaves the Dutch app. `TranslateFullScreenIntent`
-(`openAppWhenRun = true`) brings the app forward and hands the result to
-`OverlayViewerView` via `OverlayPresenter`.
+`TranslationRun.start` is the only path from pictures to a translated screen,
+and `OverlayStage` the only thing that shows it. Back Tap, the share sheet,
+Photos, the camera and the example all use them, in the app and in the
+extension. Each used to have its own copy, and they drifted: the Photos picker
+once showed its result inline and lost the text, explain and ask modes, and
+on-device translation worked from one of five.
 
-Both exist because a snippet **cannot** be made full screen — it is a
-system-sized sheet, and capping or uncapping its contents does not change
-that. Do not try to "fix" the card by making it bigger; the full-size path is
-the answer, and the cost is that the app comes forward.
+- `OverlayPresenter` gives each run an id. A result for a run that was closed is
+  dropped; without that, cancelling and carrying on brings the old one back up.
+- The wait is shown before any work. The app has just been brought forward by a
+  double tap; a blank screen reads as a tap that did not register, and gets
+  tapped again.
+- Pictures are turned upright and made smaller first (`Picture.upright`). A
+  camera stores a portrait photo lying down with a note saying so, and text
+  recognition ignores the note.
+- Apple's translator only works from a view, so on-device runs go through
+  `OnDeviceRunView`.
 
 `OverlayPresenter` is deliberately not a `@MainActor` type — that would make
 reading `.shared` from a `View` property initializer an isolation question.
 Its mutating methods carry the isolation instead.
+
+## The extension
+
+`Extension/` is an **action** extension, not a share extension: only an action
+can ask for the full screen (`NSExtensionActionWantsFullScreenPresentation`),
+and the translation is drawn to look like the screen it covers.
+
+- It compiles the app's own services and viewer; `project.yml` lists which. A
+  file that uses `UIApplication.shared` will not compile there.
+- iOS ends it at about 120 MB. Pictures are decoded at 3000 pixels at most.
+- It cannot open the app or Safari. Links open in a page on top.
+- **Two processes, one set of files.** `TranslationCache.refresh` and
+  `MemoryStore.refresh` pick up what the other wrote, before use and before
+  rewriting the file. Skip that and tidying up in one erases the other's work;
+  `SharedFileTests` has each case.
+
+The app's own icon is in the share sheet too (`CFBundleDocumentTypes`), for
+opening a picture in the app. Several shared at once arrive one by one and are
+collected for 400 ms, or three screenshots would start three translations.
 
 ## Reading mode and stitching
 
@@ -109,47 +172,18 @@ median, because the recognizer reports no font size and reading mode would
 otherwise flatten every long page into undifferentiated text. The ratios are
 relative on purpose: absolute heights vary with device and capture scale.
 
-## All translate actions open the app
+## The Shortcuts actions
 
 "Translate Screen", "Translate Screen (Full Size)" and "Translate Long Screen"
-all set `openAppWhenRun = true` and present `OverlayViewerView`. The first two
-are deliberate duplicates sharing `FullScreenTranslationRun`: renaming or
-removing an action breaks any shortcut already bound to it, and a shortcut that
-silently stops working is worse than a spare row in the Shortcuts picker.
+open the app. The first two are deliberate duplicates: renaming or removing an
+action breaks any shortcut already bound to it, and a shortcut that silently
+stops working is worse than a spare row in the Shortcuts picker.
 
 "Translate Screen" used to return a Shortcuts snippet, so that the Dutch app
 was never left. Do not restore that: a snippet is a system-sized card with a
-Done button and **cannot** fill the display, so the most obviously-named action
-was quietly giving the worst presentation. Snippets remain right for Explain
-and Write in Dutch, which are short answers rather than a screen to read.
-
-## Capture paths
-
-Three ways in, deliberately:
-
-- **Share sheet** — `CFBundleDocumentTypes` declares the app an image viewer,
-  so it appears in the share sheet; `IncomingImageCoordinator` handles the
-  `onOpenURL`. Zero setup, which makes it the right first experience. It is
-  **not** a share extension on purpose: an extension needs an App Group, and
-  App Groups need a paid developer account.
-- **Back Tap → Shortcuts → App Intent** — fastest, but needs configuring.
-- **In-app Photos picker** — for testing and for screenshots already taken.
-
-**Every capture path ends in `OverlayViewerView`**, via `OverlayPresenter`:
-the two intents, the share sheet, the in-app Photos picker and the on-device
-fallback. The modes — image, text, explain, ask — live only in that viewer, so
-a path that renders inline instead silently loses all of them. The Photos
-picker did exactly that, and chat was unreachable for anything you picked.
-
-Multiple shared images are coalesced over a 400 ms window before processing.
-Without that, three shared screenshots start three translations that each
-overwrite the last, instead of one stitched document.
-
-Both foregrounding intents raise a progress indicator *before* doing any work.
-`openAppWhenRun` brings the app forward first, so without it the app shows a
-blank tab for the seconds the translation takes — which reads as a Back Tap
-that never registered, and gets tapped again. Every early return in those
-intents must clear it.
+Done button and **cannot** fill the display. Staying in the Dutch app is what
+the extension is for. Snippets remain right for Explain and Write in Dutch,
+which are short answers rather than a screen to read.
 
 ## Explanations decode leniently
 
@@ -372,6 +406,10 @@ requirements** — and the answer had to admit it still could not give a figure.
 
 ## One model for both slots, and why the backups matter more for it
 
+This is about builds with a key of their own. For everyone else the same lists
+are in `server/wrangler.toml`, and `daily` in the Worker does what
+`ModelCatalog.checkDaily` does here.
+
 The default for both `textModel` and `visionModel` is
 `deepseek-ai/DeepSeek-V4.1-Flash-1017`, which is natively multimodal — its own
 vision encoder, interleaved image and text — so the screenshot and the
@@ -527,8 +565,11 @@ a network call is one nobody opens twice.
 
 ## Conventions
 
-- The API key lives in the keychain only. Never add a build setting, an
-  xcconfig, or a default that puts a key in a file in the repo.
+- No key in a file, ever: not a build setting, not an xcconfig, not a default.
+  Yours go to Cloudflare through `setup.sh`, or into the keychain of a build run
+  from Xcode.
+- Personal values (team, bundle ID, server address, contact email) go in the
+  gitignored files `setup.sh` writes. This repository is public.
 - `Sources/NLLensCore` must not import any Apple framework beyond Foundation —
   that is what keeps it testable off-device. Anything needing UIKit, Vision,
   SwiftUI or AppIntents belongs in `App/`.
@@ -537,14 +578,22 @@ a network call is one nobody opens twice.
 - `project.yml` is the source of truth for the Xcode project;
   `NLLens.xcodeproj` is generated and committed. After changing `project.yml`
   or adding files: `brew install xcodegen && make project`.
-- Adding a file under `App/` requires regenerating the project, or Xcode will
-  not see it.
+- XcodeGen writes `TARGETED_DEVICE_FAMILY = "1,2"` into every target, which
+  beats a project-wide setting. Say `"1"` in each: an app that claims the iPad
+  needs iPad screenshots and is refused with these orientations.
 
-## Testing the cloud half
+## Trying it without the cloud
 
-`NEBIUS_API_KEY=... make smoke` checks the key, the model id, and that a
-redaction placeholder survives a round trip — without building anything.
-Useful for telling "my model id is wrong" apart from "the app is broken".
+`-demo` as a launch argument (Debug builds) puts `DemoServer` where the server
+is, with written-down answers for the example picture. Everything around the AI
+is real: reading, hiding, signing, drawing. It refuses a request that is not
+signed or has the example's account number in it. The simulator tests and the
+App Store pictures use it; `-ask` starts at the first launch, `-offline` with
+cloud AI off.
+
+`FAKE=1 node server/dev.js` runs the real server with stand-ins for Nebius,
+Tavily and Apple. `NEBIUS_API_KEY=... make smoke` checks a key and a model id
+against the real Nebius without building anything.
 
 ## Repository note
 

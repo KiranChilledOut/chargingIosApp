@@ -9,7 +9,7 @@
 set -uo pipefail
 
 BASE="${NEBIUS_BASE_URL:-https://api.tokenfactory.nebius.com/v1}"
-MODEL="${1:-${NEBIUS_TEXT_MODEL:-Qwen/Qwen3-235B-A22B-Instruct-2507}}"
+MODEL="${1:-${NEBIUS_TEXT_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1017}}"
 
 if [ -z "${NEBIUS_API_KEY:-}" ]; then
   echo "NEBIUS_API_KEY is not set." >&2
