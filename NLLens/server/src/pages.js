@@ -86,10 +86,11 @@ function privacy({ publisher, email, zeroRetention }) {
   <p>It passes requests on and does not store or log what is in them. It keeps:</p>
   <ul>
     <li>a random number for your copy of the app, not linked to your name, Apple Account or phone
-    number, with the first and last day it was used;</li>
+    number, with the first and last day it was used and how it was installed;</li>
     <li>how much AI your copy used each day, to keep the free service fair. Deleted after 7 days.</li>
   </ul>
-  <p>The random number is deleted when you turn cloud AI off, or after 90 days without use.</p>
+  <p>The random number is deleted when you turn cloud AI off, or after 90 days without use. If a copy
+  was blocked for misuse, it is kept so that the block holds.</p>
 
   <h2>Your choice, and your rights</h2>
   <p>Cloud AI runs on your permission. Take it back at any time in NL Lens under Settings: from then
@@ -112,7 +113,7 @@ function support({ email }) {
   return `
   <h1>Help with NL Lens</h1>
   <p>${contact(email, 'Something not working, or a question')} Include the Support ID from the bottom
-  of Settings; it tells us which copy of the app to look at and nothing about you.</p>
+  of Settings; it tells us which copy of the app to look at, not who you are.</p>
 
   <h2>Translate without leaving the app you are in</h2>
   <ol>

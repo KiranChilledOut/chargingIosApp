@@ -47,9 +47,14 @@ also registers the app with Apple. On the phone:
 
 ## 3. Upload it
 
-1. At the top of Xcode, choose **Any iOS Device (arm64)** instead of your phone.
-2. **Product › Archive**. A window opens with the archive in it.
-3. Right-click it, **Show in Finder**, and check it. Type the first part, drag
+1. At [appstoreconnect.apple.com](https://appstoreconnect.apple.com), **Apps ›
+   + › New App**. Choose iOS, English, and your bundle ID from the list; running
+   the app put it there. The name is in
+   [AppStore/LISTING.md](AppStore/LISTING.md). SKU can be anything, such as
+   `nllens`.
+2. At the top of Xcode, choose **Any iOS Device (arm64)** instead of your phone.
+3. **Product › Archive**. A window opens with the archive in it.
+4. Right-click it, **Show in Finder**, and check it. Type the first part, drag
    the archive into the Terminal window, press Enter:
 
    ```bash
@@ -57,19 +62,15 @@ also registers the app with Apple. On the phone:
    ```
 
    It should say "Ready", with no keys and no key screens.
-4. Back in Xcode: **Distribute App › App Store Connect › Upload**.
+5. Back in Xcode: **Distribute App › App Store Connect › Upload**.
 
 For every later upload, first raise `CURRENT_PROJECT_VERSION` in
 `Config/NLLens.xcconfig`. Apple refuses a number it has seen.
 
 ## 4. Fill in App Store Connect
 
-At [appstoreconnect.apple.com](https://appstoreconnect.apple.com), **Apps › + ›
-New App**. Choose iOS, English, and your bundle ID from the list. SKU can be
-anything, such as `nllens`.
-
-[AppStore/LISTING.md](AppStore/LISTING.md) has every text and every answer.
-Three things that are not in it:
+[AppStore/LISTING.md](AppStore/LISTING.md) has every text and every answer, and
+`AppStore/screenshots` the pictures. Three things that are not in it:
 
 - **Business › Agreements** must show the free apps agreement as active.
 - **Digital Services Act**: to be in the EU stores you say whether you are a

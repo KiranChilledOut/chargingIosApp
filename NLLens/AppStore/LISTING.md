@@ -88,8 +88,11 @@ These four, and nothing else. They match `PrivacyInfo.xcprivacy` in the app.
 |---|---|---|---|---|
 | Photos or Videos | the picture, for Explain and the scam check | App Functionality | No | No |
 | Other User Content | the text of a screen, questions | App Functionality | No | No |
-| User ID | the random number for each copy of the app | App Functionality | No | No |
-| Other Usage Data | how much AI a copy used today | App Functionality | No | No |
+| Device ID | the random number for each copy of the app | App Functionality | Yes | No |
+| Other Usage Data | how much AI a copy used each day | App Functionality | Yes | No |
+
+The last two are "linked" although the server knows no names: Apple counts a
+link to someone's phone, and a Support ID is there to find one.
 
 ## Age rating
 
