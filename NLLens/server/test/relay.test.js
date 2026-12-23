@@ -30,8 +30,11 @@ beforeEach(() => {
 });
 
 async function send(method, path, body, headers) {
+  const sent = method === 'GET' || body === '' ? undefined : body;
+  // An iPhone always says how long a request is.
+  const length = sent === undefined ? {} : { 'content-length': String(Buffer.byteLength(sent)) };
   const response = await handle(
-    new Request(`https://relay.test${path}`, { method, headers, body: method === 'GET' || body === '' ? undefined : body }),
+    new Request(`https://relay.test${path}`, { method, headers: { ...headers, ...length }, body: sent }),
     env,
     {
       now: () => clock,
@@ -255,7 +258,43 @@ test('a tool-using conversation passes through whole', async () => {
   assert.equal(calls[0].body.temperature, 0.3);
 });
 
+test('a tool is a function the phone runs, nothing a service would run itself', async () => {
+  const phone = await enrolled();
+  const known = { name: 'search_web', description: 'd', parameters: { type: 'object' } };
+  for (const tools of [[{ type: 'mcp', server_url: 'https://example.com' }], [{ type: 'function' }], [{ type: 'function', function: { name: 5 } }], [null], { type: 'function', function: known }]) {
+    await refuses(await ask(phone, { tools }), 400, 'bad_request');
+  }
+  assert.equal(calls.length, 0);
+  await ask(phone, { tools: [{ type: 'function', server_url: 'https://example.com', function: { ...known, strict: true } }] });
+  assert.deepEqual(calls[0].body.tools, [{ type: 'function', function: known }]);
+  await ask(phone, { tools: [] });
+  assert.ok(!('tools' in calls[1].body) && !('tool_choice' in calls[1].body));
+});
+
+test('an upload that does not say how long it is, is cut off at the limit', async () => {
+  let given = 0;
+  const upload = new ReadableStream({
+    pull(controller) {
+      given += 1;
+      if (given > 1000) controller.close(); else controller.enqueue(new Uint8Array(16_384));
+    },
+  });
+  const response = await handle(new Request('https://relay.test/v1/devices', { method: 'POST', body: upload, duplex: 'half' }), env, { now: () => clock });
+  await refuses(response, 413, 'too_long');
+  assert.ok(given < 20, `${given} pieces were read`);
+});
+
 // MARK: - When Nebius says no
+
+test('an error that quotes the key is not passed on', async () => {
+  const phone = await enrolled();
+  for (const status of [400, 404, 422, 429, 500]) {
+    upstream = ({ headers }) => reply({ detail: `Bad header: ${headers.get('authorization')}` }, status);
+    for (const response of [await ask(phone), await phone.request('POST', '/v1/search', { query: 'tarief' })]) {
+      assert.equal((await response.json()).detail, `The service answered HTTP ${status}.`);
+    }
+  }
+});
 
 test('a rejected key is the owner\'s problem, and the key is not in the answer or the log', async () => {
   const phone = await enrolled();

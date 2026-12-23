@@ -332,7 +332,7 @@ async function chat(env, ctx, device, body) {
       body: JSON.stringify({ ...payload, model }),
     });
     const answer = await upstream.text();
-    if (!upstream.ok) return refusedUpstream(upstream.status, answer, 'Nebius', ctx, model);
+    if (!upstream.ok) return refusedUpstream(upstream.status, answer, 'Nebius', env.NEBIUS_API_KEY, ctx, model);
 
     const usage = usageIn(answer);
     spent = price(
@@ -404,14 +404,23 @@ function checkedChat(input, env) {
   if (Number.isFinite(input.temperature)) payload.temperature = clamp(input.temperature, 0, 1.5);
   const cap = setting(env, 'MAX_TOKENS');
   payload.max_tokens = clamp(Math.floor(Number(input.max_tokens) || 2048), 1, cap);
+  if (input.response_format !== undefined) payload.response_format = input.response_format;
+  if (input.tools !== undefined) {
+    if (!Array.isArray(input.tools)) refuse('Malformed tools.');
+    // Functions the phone runs. Some services have tools they run themselves,
+    // on the account's bill, and those are asked for in the same field.
+    const tools = input.tools.map((tool) => {
+      const { name, description = '', parameters = {} } = tool?.function ?? {};
+      if (tool?.type !== 'function' || typeof name !== 'string' || typeof description !== 'string') refuse('Malformed tools.');
+      return { type: 'function', function: { name, description, parameters } };
+    });
+    if (tools.length) Object.assign(payload, { tools, tool_choice: 'auto' });
+  }
   for (const field of ['response_format', 'tools']) {
-    if (input[field] === undefined) continue;
-    const size = JSON.stringify(input[field]).length;
+    const size = JSON.stringify(payload[field])?.length ?? 0;
     if (size > 20_000) refuse(`Malformed ${field}.`);
     textLength += size;
-    payload[field] = input[field];
   }
-  if (payload.tools) payload.tool_choice = 'auto';
 
   if (textLength > setting(env, 'MAX_TEXT_CHARS')) throw new Refusal(413, 'too_long', 'That is too much text for one request.');
   return { payload, textLength, images };
@@ -466,7 +475,7 @@ async function search(env, ctx, device, body) {
     throw new Refusal(502, 'upstream', 'Search did not answer.');
   }
   const answer = await upstream.text();
-  if (!upstream.ok) return refusedUpstream(upstream.status, answer, 'Tavily', ctx);
+  if (!upstream.ok) return refusedUpstream(upstream.status, answer, 'Tavily', env.TAVILY_API_KEY, ctx);
   return new Response(answer, { headers: JSON_HEADERS });
 }
 
@@ -478,7 +487,7 @@ async function search(env, ctx, device, body) {
  * about this request or this model, and passes through: the app then tries
  * its next model.
  */
-function refusedUpstream(status, answer, name, ctx, model = '') {
+function refusedUpstream(status, answer, name, key, ctx, model = '') {
   if ([401, 402, 403, 432, 433].includes(status)) {
     ctx.log(`${name} refused the server's key or credit (HTTP ${status}). Check the key and balance.`);
     throw new Refusal(503, 'unavailable', `The ${name === 'Tavily' ? 'search' : 'translation'} service is not available right now.`);
@@ -488,7 +497,8 @@ function refusedUpstream(status, answer, name, ctx, model = '') {
   try {
     const parsed = JSON.parse(answer);
     const said = parsed?.detail ?? parsed?.error?.message ?? parsed?.message;
-    if (typeof said === 'string') detail = said.slice(0, 300);
+    // Some gateways quote the header they did not like, key and all.
+    if (typeof said === 'string' && !said.includes(key)) detail = said.slice(0, 300);
   } catch {
     // The status says enough.
   }
@@ -629,10 +639,30 @@ const JSON_HEADERS = {
 };
 
 async function readBody(request, limit) {
-  if (Number(request.headers.get('content-length') ?? 0) > limit) throw new Refusal(413, 'too_long', 'The request is too large.');
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.length > limit) throw new Refusal(413, 'too_long', 'The request is too large.');
-  return bytes;
+  const tooLarge = () => new Refusal(413, 'too_long', 'The request is too large.');
+  const length = request.headers.get('content-length');
+  if (Number(length ?? 0) > limit) throw tooLarge();
+  if (length !== null || !request.body) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > limit) throw tooLarge();
+    return bytes;
+  }
+
+  // Sent without saying how long it is. The app never does; read in pieces, so
+  // that nobody can fill the server's memory.
+  const reader = request.body.getReader();
+  const pieces = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return concat(...pieces);
+    size += value.length;
+    if (size > limit) {
+      reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+    pieces.push(value);
+  }
 }
 
 function parseObject(bytes) {
