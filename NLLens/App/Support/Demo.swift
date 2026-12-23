@@ -154,7 +154,7 @@ struct DemoServer: HTTPTransport {
 
     /// The closest line in the example. Close rather than equal, because the
     /// text was read from a picture and lines may have been joined.
-    private static func english(for nl: String) -> String {
+    static func english(for nl: String) -> String {
         let wanted = words(nl)
         let best = lines.max { score($0.nl, wanted) < score($1.nl, wanted) }
         guard let best, score(best.nl, wanted) >= 0.5 else { return nl }

@@ -190,17 +190,9 @@ struct ReviewView: View {
         await Corrections.pin(source: block.sourceText, to: corrected)
 
         // Reflect the fix immediately rather than waiting for the next run.
-        if var current = snapshot {
-            current.pairs = current.pairs.map {
-                $0.id == block.id
-                    ? TranslatedBlock(
-                        id: $0.id, sourceText: $0.sourceText,
-                        translatedText: corrected, box: $0.box, fromCache: true
-                    )
-                    : $0
-            }
-            snapshot = current
-        }
+        guard let index = snapshot?.pairs.firstIndex(where: { $0.id == block.id }) else { return }
+        snapshot?.pairs[index].translatedText = corrected
+        snapshot?.pairs[index].fromCache = true
     }
 }
 

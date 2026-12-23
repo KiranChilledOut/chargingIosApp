@@ -52,13 +52,9 @@ public enum ScreenStitching {
 
         // Ids were per-capture, so they collide once merged.
         let renumbered = merged.enumerated().map { index, block in
-            TranslatedBlock(
-                id: index,
-                sourceText: block.sourceText,
-                translatedText: block.translatedText,
-                box: block.box,
-                fromCache: block.fromCache
-            )
+            var block = block
+            block.id = index
+            return block
         }
 
         return StitchedDocument(

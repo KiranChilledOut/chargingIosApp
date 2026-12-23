@@ -1,0 +1,266 @@
+import XCTest
+@testable import NLLensCore
+
+/// Real letters, saved as how much of each pixel they cover: a few lines in
+/// Inter and Roboto, as a browser draws them at an iPhone's density.
+struct Letters: Decodable {
+    var name: String
+    var text: String
+    var weight: Int
+    /// In pixels, as is everything here.
+    var size: Double
+    var width: Int
+    var height: Int
+    /// Where the pen starts, left of the first ink.
+    var start: Double
+    var baseline: Double
+    var runs: Data
+
+    static let all: [String: Letters] = {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/letters.json")
+        let list = try! JSONDecoder().decode([Letters].self, from: Data(contentsOf: file))
+        return Dictionary(uniqueKeysWithValues: list.map { ($0.name, $0) })
+    }()
+
+    var coverage: [Double] {
+        stride(from: 0, to: runs.count, by: 2).flatMap {
+            [Double](repeating: Double(runs[runs.startIndex + $0 + 1]) / 255, count: Int(runs[runs.startIndex + $0]))
+        }
+    }
+}
+
+/// A picture made for a test, with real letters on whatever background.
+struct TestPicture {
+    let width: Int
+    let height: Int
+    private(set) var bytes: [UInt8]
+
+    init(width: Int = 900, height: Int = 200, ground: (Double, Double) -> RGB) {
+        self.width = width
+        self.height = height
+        bytes = []
+        bytes.reserveCapacity(width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let colour = ground(Double(x), Double(y))
+                bytes += [UInt8(colour.red), UInt8(colour.green), UInt8(colour.blue), 255]
+            }
+        }
+    }
+
+    init(width: Int = 900, height: Int = 200, _ ground: RGB = .white) {
+        self.init(width: width, height: height) { _, _ in ground }
+    }
+
+    subscript(x: Int, y: Int) -> RGB {
+        get {
+            let at = (y * width + x) * 4
+            return RGB(red: Double(bytes[at]), green: Double(bytes[at + 1]), blue: Double(bytes[at + 2]))
+        }
+        set {
+            let at = (y * width + x) * 4
+            bytes[at] = UInt8(newValue.red.rounded())
+            bytes[at + 1] = UInt8(newValue.green.rounded())
+            bytes[at + 2] = UInt8(newValue.blue.rounded())
+        }
+    }
+
+    /// Puts the first ink at `left` and the letters on `baseline`.
+    mutating func write(_ letters: Letters, left: Int, baseline: Int, ink: RGB = .black, slope: Double = 0) {
+        for (place, share) in letters.coverage.enumerated() where share > 0 {
+            let column = place % letters.width
+            let x = left + column
+            let y = baseline - Int(letters.baseline) + place / letters.width + Int((slope * Double(column)).rounded())
+            let paper = self[x, y]
+            self[x, y] = RGB(
+                red: paper.red + (ink.red - paper.red) * share,
+                green: paper.green + (ink.green - paper.green) * share,
+                blue: paper.blue + (ink.blue - paper.blue) * share
+            )
+        }
+    }
+
+    mutating func fill(_ x: Range<Int>, _ y: Range<Int>, _ colour: RGB) {
+        for y in y { for x in x { self[x, y] = colour } }
+    }
+
+    mutating func paint(_ patch: OverlayLayout.Patch) {
+        guard let (left, top, pixels) = patch.painted() else { return }
+        for y in 0..<pixels.height {
+            for x in 0..<pixels.width where pixels.bytes[(y * pixels.width + x) * 4 + 3] > 0 {
+                let at = (y * pixels.width + x) * 4
+                self[left + x, top + y] = RGB(red: Double(pixels.bytes[at]), green: Double(pixels.bytes[at + 1]), blue: Double(pixels.bytes[at + 2]))
+            }
+        }
+    }
+
+    func look(_ box: LineLook.Box, _ text: String) -> LineLook {
+        let rows = box.rows(width: width, height: height)
+        let strip = Pixels(width: width, height: rows.count, bytes: Array(bytes[rows.lowerBound * width * 4..<rows.upperBound * width * 4]))!
+        return LineLook.measure(strip, firstRow: rows.lowerBound, box: box, text: text)
+    }
+
+    /// A box around letters written at this place, as loose as the
+    /// recogniser's: `off` moves each edge by that share of the letter size.
+    static func box(
+        _ letters: Letters, left: Int, baseline: Int, off: (Double, Double, Double, Double) = (0, 0, 0, 0), slope: Double = 0
+    ) -> LineLook.Box {
+        let size = letters.size, middle = slope * Double(letters.width) / 2
+        return LineLook.Box(
+            left: Double(left) + off.0 * size, top: Double(baseline) - (0.78 - off.1) * size + middle,
+            right: Double(left + letters.width) + off.2 * size, bottom: Double(baseline) + (0.22 + off.3) * size + middle, slope: slope
+        )
+    }
+}
+
+final class LineLookTests: XCTestCase {
+
+    private let green = RGB(red: 15, green: 107, blue: 79)
+    private let grey = RGB(red: 102, green: 115, blue: 109)
+
+    /// The recogniser's boxes for lines of one size differ by half. What is
+    /// measured may not.
+    func testTheLettersAreMeasuredAndNotTheBox() {
+        for letters in Letters.all.values {
+            for off in [(0, 0, 0, 0), (0.05, 0.12, -0.05, 0.08), (-0.08, -0.12, 0.08, -0.08), (-0.06, 0.12, 0.04, -0.06)] {
+                var picture = TestPicture(green)
+                picture.write(letters, left: 40, baseline: 110, ink: .white)
+                let look = picture.look(TestPicture.box(letters, left: 40, baseline: 110, off: off), letters.text)
+                let what = "\(letters.name) \(off)"
+
+                XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, what)
+                XCTAssertEqual(look.baseline, 110, accuracy: 0.04 * letters.size, what)
+                XCTAssertEqual(look.left, 40, accuracy: 1, what)
+                XCTAssertEqual(look.right, Double(40 + letters.width), accuracy: 1, what)
+                XCTAssertEqual(look.start, 40 + letters.start, accuracy: 0.06 * letters.size, what)
+                XCTAssertEqual(look.weight, letters.weight >= 650 ? .bold : .regular, what)
+                XCTAssertEqual(look.ink, .white, what)
+                XCTAssertLessThan(look.ground.at(100, 100).distance(to: green), 1, what)
+            }
+        }
+    }
+
+    func testAPaleTextKeepsItsColour() {
+        let letters = Letters.all["small"]!
+        var picture = TestPicture()
+        picture.write(letters, left: 300, baseline: 100, ink: grey)
+        XCTAssertEqual(picture.look(TestPicture.box(letters, left: 300, baseline: 100), letters.text).ink, grey)
+    }
+
+    /// In the headers of half the apps there are. The most common colour there
+    /// is that of the letters.
+    func testOnAGradient() {
+        let letters = Letters.all["heading"]!
+        func paper(_ x: Double, _ y: Double) -> RGB { RGB(red: 255 - x * 0.03, green: 122 - x * 0.1, blue: x * 0.15 + y * 0.05) }
+        var picture = TestPicture(ground: paper)
+        picture.write(letters, left: 30, baseline: 110, ink: .white)
+        let look = picture.look(TestPicture.box(letters, left: 30, baseline: 110, off: (0, 0.1, 0, 0)), letters.text)
+
+        XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06)
+        XCTAssertEqual(look.ink, .white)
+        for x in [40.0, 400, 850] { XCTAssertLessThan(look.ground.at(x, 90).distance(to: paper(x, 90)), 4) }
+    }
+
+    /// A sheet of paper on a table: half a degree off, uneven light, grain.
+    func testOnAPhoto() {
+        let letters = Letters.all["link"]!, slope = 0.012
+        var noise = SystemRandomNumberGenerator()
+        var picture = TestPicture { x, y in
+            let light = 236 - x * 0.02 - y * 0.04 + Double.random(in: -5...5, using: &noise)
+            return RGB(red: light, green: light - 4, blue: light - 14)
+        }
+        let ink = RGB(red: 48, green: 46, blue: 44)
+        picture.write(letters, left: 60, baseline: 90, ink: ink, slope: slope)
+        let look = picture.look(TestPicture.box(letters, left: 60, baseline: 90, slope: slope), letters.text)
+
+        XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08)
+        XCTAssertEqual(look.baseline, 90, accuracy: 2, "at the left end of the line")
+        XCTAssertEqual(look.baseline(at: 460), 90 + 400 * slope, accuracy: 2)
+        XCTAssertEqual(look.weight, .regular)
+        XCTAssertLessThan(look.ink.distance(to: ink), 40)
+    }
+
+    /// The box that extends your contract by a year has to stay on the screen.
+    func testATickBoxIsNotPartOfTheText() {
+        let letters = Letters.all["label"]!
+        for isRead in [true, false] {
+            var picture = TestPicture()
+            picture.fill(60..<132, 60..<132, green)
+            picture.write(letters, left: 168, baseline: 110)
+            var box = TestPicture.box(letters, left: 168, baseline: 110)
+            if isRead { box.left = 58 }
+            let look = picture.look(box, isRead ? "V " + letters.text : letters.text)
+
+            XCTAssertEqual(look.iconBefore, isRead)
+            XCTAssertEqual(look.left, 168, accuracy: 1)
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, "the tick box is taller than the text")
+            XCTAssertFalse(look.openLeft)
+        }
+    }
+
+    func testAnArrowBehindTheTextIsNotPartOfIt() {
+        let letters = Letters.all["label"]!
+        var picture = TestPicture()
+        picture.write(letters, left: 40, baseline: 110)
+        for step in 0..<14 { picture.fill(420 + step..<424 + step, 80 + step..<81 + step, grey); picture.fill(420 + step..<424 + step, 107 - step..<108 - step, grey) }
+        var box = TestPicture.box(letters, left: 40, baseline: 110)
+        box.right = 442
+        let look = picture.look(box, letters.text + " >")
+        XCTAssertTrue(look.iconAfter)
+        XCTAssertEqual(look.right, Double(40 + letters.width), accuracy: 1)
+    }
+
+    func testAnUnderlineBelongsToItsTextAndABorderDoesNot() {
+        let letters = Letters.all["link"]!
+        for isBorder in [false, true] {
+            var picture = TestPicture()
+            picture.write(letters, left: 40, baseline: 110)
+            picture.fill(isBorder ? 0..<900 : 40..<40 + letters.width, isBorder ? 126..<129 : 113..<116, .black)
+            let look = picture.look(TestPicture.box(letters, left: 40, baseline: 110), letters.text)
+
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08)
+            if isBorder {
+                XCTAssertNil(look.underline)
+            } else {
+                XCTAssertEqual(look.underline?.below ?? 0, 3, accuracy: 1.5)
+                XCTAssertEqual(look.underline?.thickness ?? 0, 3, accuracy: 1)
+            }
+        }
+    }
+
+    func testRoomIsMeasuredToWhateverIsThere() {
+        let letters = Letters.all["button"]!
+        var picture = TestPicture()
+        picture.fill(100..<700, 40..<160, green)
+        picture.write(letters, left: 300, baseline: 115, ink: .white)
+        let inButton = picture.look(TestPicture.box(letters, left: 300, baseline: 115), letters.text)
+        XCTAssertEqual(inButton.roomLeft, 200, accuracy: 4)
+        XCTAssertEqual(inButton.roomRight, Double(400 - letters.width), accuracy: 4)
+        XCTAssertFalse(inButton.openLeft || inButton.openRight)
+
+        var bare = TestPicture()
+        bare.write(letters, left: 300, baseline: 115)
+        let onScreen = bare.look(TestPicture.box(letters, left: 300, baseline: 115), letters.text)
+        XCTAssertEqual(onScreen.roomLeft, 299, accuracy: 4)
+        XCTAssertTrue(onScreen.openLeft && onScreen.openRight)
+    }
+
+    /// Nothing there, a box half off the picture, a box of nothing: something
+    /// usable comes back for each.
+    func testWhatCannotBeMeasuredIsGuessed() {
+        let picture = TestPicture(green)
+        for box in [
+            LineLook.Box(left: 40, top: 60, right: 400, bottom: 110),
+            LineLook.Box(left: -30, top: -20, right: 60, bottom: 15),
+            LineLook.Box(left: 850, top: 180, right: 1400, bottom: 260),
+            LineLook.Box(left: 100, top: 100, right: 101, bottom: 101),
+        ] {
+            let look = picture.look(box, "Akkoord")
+            XCTAssertTrue(look.fontSize > 0 && look.fontSize < 200, "\(box)")
+            XCTAssertTrue(look.baseline.isFinite && look.left.isFinite)
+        }
+        let guessed = picture.look(LineLook.Box(left: 40, top: 60, right: 400, bottom: 110), "Akkoord")
+        XCTAssertEqual(guessed.fontSize, 50 / 0.86, accuracy: 1)
+        XCTAssertEqual(guessed.ink, .white, "readable on what it stands on")
+    }
+}

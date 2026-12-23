@@ -126,7 +126,7 @@ public enum WebSearchError: Swift.Error, Equatable {
     public var userMessage: String {
         switch self {
         case .missingAPIKey:
-            return "No Tavily API key set. Add one in Settings to look things up."
+            return "This copy of NL Lens cannot look things up."
         case .unauthorized:
             // Tavily answers every bad-key case with the same 401 and the same
             // body — rotated, mistyped, wrong account, no header at all. The

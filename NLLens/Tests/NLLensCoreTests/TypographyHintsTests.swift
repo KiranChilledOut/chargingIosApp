@@ -23,6 +23,18 @@ final class TypographyHintsTests: XCTestCase {
         XCTAssertEqual(roles[3], .body)
     }
 
+    /// Three lines of body text are as tall as a heading, and used to be shown
+    /// as one.
+    func testAParagraphIsNotAHeading() {
+        var blocks = [block(0, "Titel", height: 0.05), block(1, "a paragraph", height: 0.09), block(2, "body", height: 0.03), block(3, "klein", height: 0.03)]
+        let sizes = [(0, 78.0, 1), (1, 48, 3), (2, 48, 1), (3, 37, 1)]
+        for (id, size, count) in sizes {
+            let look = LineLook(left: 0, right: 1, top: 0, bottom: 1, baseline: 1, fontSize: size)
+            blocks[id].lines = [TextLine](repeating: TextLine(text: "x", box: blocks[id].box, look: look), count: count)
+        }
+        XCTAssertEqual(TypographyHints.roles(for: blocks), [0: .heading, 1: .body, 2: .body, 3: .caption])
+    }
+
     func testShortLineIsACaption() {
         let blocks = [
             block(0, "body one", height: 0.03),

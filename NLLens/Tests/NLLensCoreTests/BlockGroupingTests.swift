@@ -1,81 +1,6 @@
 import XCTest
 @testable import NLLensCore
 
-final class LayoutFittingTests: XCTestCase {
-
-    func testWrapRespectsLineWidth() {
-        let lines = LayoutFitting.wrap("the quick brown fox jumps", maxCharsPerLine: 10)
-        XCTAssertFalse(lines.isEmpty)
-        for line in lines {
-            XCTAssertLessThanOrEqual(line.count, 10, "overlong line: \(line)")
-        }
-        XCTAssertEqual(lines.joined(separator: " "), "the quick brown fox jumps")
-    }
-
-    func testLongWordIsHardBroken() {
-        // Dutch compounds are exactly this case.
-        let lines = LayoutFitting.wrap("verzekeringsmaatschappij", maxCharsPerLine: 8)
-        XCTAssertGreaterThan(lines.count, 1)
-        for line in lines {
-            XCTAssertLessThanOrEqual(line.count, 8)
-        }
-        XCTAssertEqual(lines.joined(), "verzekeringsmaatschappij")
-    }
-
-    func testShortTextKeepsMaximumFontSize() {
-        let size = LayoutFitting.fittedFontSize(
-            text: "OK", boxWidth: 200, boxHeight: 40, maxFontSize: 17
-        )
-        XCTAssertEqual(size, 17, accuracy: 0.01)
-    }
-
-    func testLongTextIsShrunkToFit() {
-        let size = LayoutFitting.fittedFontSize(
-            text: "This is a considerably longer piece of English text than the box wants",
-            boxWidth: 120, boxHeight: 22, maxFontSize: 17
-        )
-        XCTAssertLessThan(size, 17)
-        XCTAssertGreaterThanOrEqual(size, 8)
-    }
-
-    func testFittedSizeActuallyFits() {
-        let text = "Insurance company payment overview"
-        let width = 150.0
-        let height = 40.0
-        let size = LayoutFitting.fittedFontSize(
-            text: text, boxWidth: width, boxHeight: height, maxFontSize: 20
-        )
-        XCTAssertTrue(
-            LayoutFitting.fitsAtNaturalSize(
-                text: text, boxWidth: width, boxHeight: height, fontSize: size
-            ),
-            "fittedFontSize returned \(size), which does not fit"
-        )
-    }
-
-    func testNeverGoesBelowMinimum() {
-        let size = LayoutFitting.fittedFontSize(
-            text: String(repeating: "long ", count: 200),
-            boxWidth: 20, boxHeight: 10, maxFontSize: 17, minFontSize: 9
-        )
-        XCTAssertEqual(size, 9, accuracy: 0.01)
-    }
-
-    func testEmptyTextIsSafe() {
-        let size = LayoutFitting.fittedFontSize(
-            text: "", boxWidth: 100, boxHeight: 20, maxFontSize: 14
-        )
-        XCTAssertEqual(size, 14, accuracy: 0.01)
-    }
-
-    func testZeroSizedBoxDoesNotDivideByZero() {
-        let size = LayoutFitting.fittedFontSize(
-            text: "hello", boxWidth: 0, boxHeight: 0, maxFontSize: 14
-        )
-        XCTAssertEqual(size, 14, accuracy: 0.01)
-    }
-}
-
 final class BlockGroupingTests: XCTestCase {
 
     private func line(_ id: Int, _ text: String, y: Double, x: Double = 0.1, width: Double = 0.6) -> TextBlock {
@@ -122,6 +47,32 @@ final class BlockGroupingTests: XCTestCase {
             box: BoundingBox(x: 0.1, y: 0.19, width: 0.5, height: 0.02)
         )
         XCTAssertEqual(BlockGrouping.group([heading, body]).count, 2)
+    }
+
+    /// A title and its small grey subtitle stand as close as two lines of one
+    /// sentence. Joined, they were translated as one and drawn as one.
+    func testLinesInAnotherStyleDoNotMerge() {
+        func look(_ size: Double, _ stroke: Double, _ ink: RGB) -> LineLook {
+            LineLook(left: 0, right: 1, top: 0, bottom: 1, baseline: 1, fontSize: size, stroke: stroke, ink: ink)
+        }
+        let grey = RGB(red: 154, green: 161, blue: 173)
+        func joined(_ first: LineLook, _ second: LineLook) -> Int {
+            var lines = [line(0, "Betaalpas blokkeren", y: 0.1), line(1, "Pas eindigt op 4471", y: 0.135)]
+            lines[0].look = first
+            lines[1].look = second
+            return BlockGrouping.group(lines).count
+        }
+        XCTAssertEqual(joined(look(48, 0.09, .black), look(47, 0.085, .black)), 1)
+        XCTAssertEqual(joined(look(48, 0.09, .black), look(39, 0.09, .black)), 2, "smaller")
+        XCTAssertEqual(joined(look(48, 0.124, .black), look(48, 0.088, .black)), 2, "not bold")
+        XCTAssertEqual(joined(look(48, 0.09, .black), look(48, 0.09, grey)), 2, "another colour")
+    }
+
+    func testABlockRemembersItsLines() {
+        let group = BlockGrouping.group([line(0, "Uw termijnbedrag", y: 0.1), line(1, "gaat omhoog", y: 0.135)])
+        XCTAssertEqual(group.count, 1)
+        XCTAssertEqual(group[0].lines.map(\.text), ["Uw termijnbedrag", "gaat omhoog"])
+        XCTAssertEqual(group[0].lines.map(\.box.y), [0.1, 0.135])
     }
 
     func testMergedBoxCoversBothLines() {
@@ -453,81 +404,6 @@ final class BlockGroupingLabelValueTests: XCTestCase {
         XCTAssertFalse(
             BlockGrouping.wouldSwallowOutsider(group, among: group),
             "with nothing outside there is nothing to swallow"
-        )
-    }
-}
-
-/// Rows that were the same size on the original screen must come back the same
-/// size, or the result reads as sloppy for no reason the user can see.
-final class LayoutHarmonizeTests: XCTestCase {
-
-    func testRowsOfTheSameHeightTakeOneSize() {
-        let sizes = [0: 17.0, 1: 13.0, 2: 15.0]
-        let heights = [0: 0.030, 1: 0.031, 2: 0.029]
-
-        let result = LayoutFitting.harmonize(sizes: sizes, heights: heights)
-        XCTAssertEqual(Set(result.values), [13.0], "all three should settle on the smallest")
-    }
-
-    func testSmallestWinsSoEveryRowStillFits() {
-        let result = LayoutFitting.harmonize(
-            sizes: [0: 20.0, 1: 9.0], heights: [0: 0.03, 1: 0.03]
-        )
-        XCTAssertEqual(result[0], 9.0)
-    }
-
-    func testAHeadingKeepsItsOwnSize() {
-        let sizes = [0: 28.0, 1: 14.0, 2: 16.0]
-        let heights = [0: 0.08, 1: 0.03, 2: 0.03]
-
-        let result = LayoutFitting.harmonize(sizes: sizes, heights: heights)
-        XCTAssertEqual(result[0], 28.0, "a heading must not be dragged down to body size")
-        XCTAssertEqual(result[1], 14.0)
-        XCTAssertEqual(result[2], 14.0)
-    }
-
-    func testThreeDistinctScalesStayDistinct() {
-        let sizes = [0: 30.0, 1: 17.0, 2: 16.0, 3: 10.0]
-        let heights = [0: 0.09, 1: 0.03, 2: 0.03, 3: 0.014]
-
-        let result = LayoutFitting.harmonize(sizes: sizes, heights: heights)
-        XCTAssertEqual(result[0], 30.0)
-        XCTAssertEqual(result[1], 16.0)
-        XCTAssertEqual(result[2], 16.0)
-        XCTAssertEqual(result[3], 10.0)
-    }
-
-    func testSingleRunIsUntouched() {
-        XCTAssertEqual(
-            LayoutFitting.harmonize(sizes: [0: 14.0], heights: [0: 0.03]), [0: 14.0]
-        )
-    }
-
-    func testZeroHeightsAreIgnoredNotCrashed() {
-        let result = LayoutFitting.harmonize(
-            sizes: [0: 14.0, 1: 12.0], heights: [0: 0, 1: 0.03]
-        )
-        XCTAssertEqual(result[0], 14.0, "a run with no height keeps its own size")
-    }
-
-    func testEveryInputGetsAnOutput() {
-        let sizes = [0: 12.0, 1: 14.0, 2: 20.0]
-        let heights = [0: 0.03, 1: 0.03, 2: 0.06]
-        let result = LayoutFitting.harmonize(sizes: sizes, heights: heights)
-        XCTAssertEqual(Set(result.keys), Set(sizes.keys))
-    }
-
-    func testToleranceIsHonoured() {
-        // 0.030 and 0.040 differ by 25%: one bin at 0.3 tolerance, two at 0.1.
-        let sizes = [0: 18.0, 1: 12.0]
-        let heights = [0: 0.040, 1: 0.030]
-
-        XCTAssertEqual(
-            Set(LayoutFitting.harmonize(sizes: sizes, heights: heights, tolerance: 0.3).values),
-            [12.0]
-        )
-        XCTAssertEqual(
-            LayoutFitting.harmonize(sizes: sizes, heights: heights, tolerance: 0.1)[0], 18.0
         )
     }
 }

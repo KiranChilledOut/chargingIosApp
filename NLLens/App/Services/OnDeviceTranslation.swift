@@ -64,7 +64,8 @@ struct OnDeviceRunView: View {
         return try await session.translations(from: requests).compactMap { response in
             guard let block = response.clientIdentifier.flatMap({ byID[$0] }) else { return nil }
             return TranslatedBlock(
-                id: block.id, sourceText: block.text, translatedText: response.targetText, box: block.box
+                id: block.id, sourceText: block.text, translatedText: response.targetText,
+                box: block.box, lines: block.lines
             )
         }
     }

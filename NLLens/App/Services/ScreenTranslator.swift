@@ -167,7 +167,8 @@ public enum ScreenTranslator {
             )
             let blocks = grouped.map { block in
                 english[block.id] ?? TranslatedBlock(
-                    id: block.id, sourceText: block.text, translatedText: block.text, box: block.box
+                    id: block.id, sourceText: block.text, translatedText: block.text,
+                    box: block.box, lines: block.lines
                 )
             }
             screens.append(blocks)

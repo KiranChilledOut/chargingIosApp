@@ -119,7 +119,8 @@ final class FlowTests: XCTestCase {
         wait(for: app.staticTexts["Watch out"], 40)
         picture("15-explained-on-top")
 
-        app.buttons["Close"].tap()
+        // The share sheet underneath has a Close as well.
+        app.buttons.matching(NSPredicate(format: "label == 'Close'")).allElementsBoundByIndex.first { $0.isHittable }?.tap()
         XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
         wait(for: app.images["The example, in Dutch"])
         picture("16-back-where-it-was")

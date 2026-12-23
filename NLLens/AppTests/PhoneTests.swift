@@ -117,6 +117,57 @@ final class PictureTests: XCTestCase {
     }
 }
 
+/// The English drawn over the Dutch, with the phone's own recogniser and fonts.
+final class OverlayTests: XCTestCase {
+
+    func testTheEnglishIsThereToReadAndTheDutchIsGone() throws {
+        let dutch = try Picture.upright(XCTUnwrap(UIImage(named: "Example")))
+        let before = try XCTUnwrap(dutch.cgImage)
+        let blocks = BlockGrouping.group(try VisionOCR.recognize(cgImage: before)).map {
+            TranslatedBlock(id: $0.id, sourceText: $0.text, translatedText: DemoServer.english(for: $0.text), box: $0.box, lines: $0.lines)
+        }
+        let after = try XCTUnwrap(OverlayRenderer.render(image: dutch, blocks: blocks).cgImage)
+
+        let attachment = XCTAttachment(image: UIImage(cgImage: after))
+        attachment.name = "drawn"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        // Read back by the same recogniser: nothing cut off, nothing on top of
+        // anything else.
+        let text = try VisionOCR.recognize(cgImage: after).map(\.text).joined(separator: " ")
+        for english in ["Example Energy", "Your monthly payment", "going up", "so we are raising", "February 2027", "Current amount", "176,00", "Account", "Let us know before 15 January", "extend my contract", "one year", "Agree", "Change the amount", "Usage", "Bills"] {
+            XCTAssertTrue(text.contains(english), "\(english) is missing:\n\(text)")
+        }
+        for word in ["termijnbedrag", "omhoog", "Huidig", "Rekening", "verleng", "jaar", "Akkoord", "aanpassen", "Verbruik"] {
+            XCTAssertFalse(text.contains(word), "\(word) still shows:\n\(text)")
+        }
+
+        // The tick box is untouched: it is what the text next to it is about.
+        let rows = 1634..<1698
+        let was = try XCTUnwrap(Pixels(rows: rows, of: before)), now = try XCTUnwrap(Pixels(rows: rows, of: after))
+        let changed = (0..<rows.count * was.width * 4).filter { (60..<132).contains($0 / 4 % was.width) && abs(Int(was.bytes[$0]) - Int(now.bytes[$0])) > 3 }
+        XCTAssertTrue(changed.isEmpty, "\(changed.count) values differ")
+    }
+
+    /// Set in the size, weight and colour it had, whatever the box says.
+    func testTheRecognisersLinesAreMeasured() throws {
+        let picture = try XCTUnwrap(Picture.upright(XCTUnwrap(UIImage(named: "Example"))).cgImage)
+        let looks = Dictionary(try VisionOCR.recognize(cgImage: picture).map { ($0.text, $0.look) }, uniquingKeysWith: { first, _ in first })
+        func look(_ text: String) throws -> LineLook { try XCTUnwrap(looks[text] ?? nil, "\(looks.keys)") }
+
+        let expected: [(String, Double, LineLook.Weight)] = [
+            ("Voorbeeld Energie", 66, .bold), ("Akkoord", 51, .bold), ("Huidig bedrag", 46.5, .regular), ("Rekening", 46.5, .regular),
+        ]
+        for (text, size, weight) in expected {
+            XCTAssertEqual(try look(text).fontSize / size, 1.03, accuracy: 0.08, text)
+            XCTAssertEqual(try look(text).weight, weight, text)
+        }
+        XCTAssertLessThan(try look("Bedrag aanpassen").ink.distance(to: RGB(red: 15, green: 90, blue: 67)), 24)
+        XCTAssertEqual(try look("Huidig bedrag").left, try look("Rekening").left, accuracy: 2)
+    }
+}
+
 final class PhoneKeyTests: XCTestCase {
 
     func testTheKeySignsTheWayTheServerChecks() throws {

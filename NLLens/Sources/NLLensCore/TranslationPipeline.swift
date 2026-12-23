@@ -93,7 +93,7 @@ public struct TranslationPipeline: Sendable {
                 blocks: passthrough.map {
                     TranslatedBlock(
                         id: $0.id, sourceText: $0.text,
-                        translatedText: $0.text, box: $0.box, fromCache: true
+                        translatedText: $0.text, box: $0.box, fromCache: true, lines: $0.lines
                     )
                 },
                 servedEntirelyFromCache: true
@@ -114,7 +114,7 @@ public struct TranslationPipeline: Sendable {
             if let entry = hits[block.id] {
                 results[block.id] = TranslatedBlock(
                     id: block.id, sourceText: entry.nl,
-                    translatedText: entry.en, box: block.box, fromCache: true
+                    translatedText: entry.en, box: block.box, fromCache: true, lines: block.lines
                 )
             }
         }
@@ -164,7 +164,7 @@ public struct TranslationPipeline: Sendable {
                     guard let unit = byID[block.id] else {
                         results[block.id] = TranslatedBlock(
                             id: block.id, sourceText: block.text,
-                            translatedText: block.text, box: block.box
+                            translatedText: block.text, box: block.box, lines: block.lines
                         )
                         continue
                     }
@@ -172,7 +172,7 @@ public struct TranslationPipeline: Sendable {
                     let en = map.restore(in: unit.en)
                     results[block.id] = TranslatedBlock(
                         id: block.id, sourceText: nl,
-                        translatedText: en, box: block.box
+                        translatedText: en, box: block.box, lines: block.lines
                     )
                 }
             }
@@ -181,7 +181,7 @@ public struct TranslationPipeline: Sendable {
         for block in passthrough {
             results[block.id] = TranslatedBlock(
                 id: block.id, sourceText: block.text,
-                translatedText: block.text, box: block.box, fromCache: true
+                translatedText: block.text, box: block.box, fromCache: true, lines: block.lines
             )
         }
 

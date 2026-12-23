@@ -466,14 +466,9 @@ struct OverlayViewerView: View {
 
     private func applyCorrection(_ block: TranslatedBlock, to corrected: String) async {
         await Corrections.pin(source: block.sourceText, to: corrected)
-        blocks = blocks.map {
-            $0.id == block.id
-                ? TranslatedBlock(
-                    id: $0.id, sourceText: $0.sourceText,
-                    translatedText: corrected, box: $0.box, fromCache: true
-                )
-                : $0
-        }
+        guard let index = blocks.firstIndex(where: { $0.id == block.id }) else { return }
+        blocks[index].translatedText = corrected
+        blocks[index].fromCache = true
     }
 
     // MARK: - Gestures

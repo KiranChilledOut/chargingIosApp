@@ -50,6 +50,21 @@ public struct BoundingBox: Codable, Hashable, Sendable {
     }
 }
 
+/// One line as it stood on the screen. A block is made of one or more of them,
+/// and drawing over it starts from where each one was.
+public struct TextLine: Codable, Hashable, Sendable {
+    public var text: String
+    public var box: BoundingBox
+    /// Nil when nobody measured it: there was no picture, as in a test.
+    public var look: LineLook?
+
+    public init(text: String, box: BoundingBox, look: LineLook? = nil) {
+        self.text = text
+        self.box = box
+        self.look = look
+    }
+}
+
 /// One run of text recognized on screen, before translation.
 public struct TextBlock: Codable, Hashable, Sendable, Identifiable {
     public var id: Int
@@ -57,13 +72,24 @@ public struct TextBlock: Codable, Hashable, Sendable, Identifiable {
     public var text: String
     public var box: BoundingBox
     public var confidence: Double
+    /// What its letters look like, as long as it is a single line.
+    public var look: LineLook?
+    /// The lines this was joined from. Nil for a line of its own.
+    public var joined: [TextLine]?
 
-    public init(id: Int, text: String, box: BoundingBox, confidence: Double = 1.0) {
+    public init(
+        id: Int, text: String, box: BoundingBox, confidence: Double = 1.0,
+        look: LineLook? = nil, joined: [TextLine]? = nil
+    ) {
         self.id = id
         self.text = text
         self.box = box
         self.confidence = confidence
+        self.look = look
+        self.joined = joined
     }
+
+    public var lines: [TextLine] { joined ?? [TextLine(text: text, box: box, look: look)] }
 }
 
 /// A block after translation, carrying both the repaired source and the English.
@@ -75,19 +101,23 @@ public struct TranslatedBlock: Codable, Hashable, Sendable, Identifiable {
     public var box: BoundingBox
     /// True when this came from the local cache rather than the network.
     public var fromCache: Bool
+    /// The lines the Dutch stood on. Nil in what an earlier version saved.
+    public var lines: [TextLine]?
 
     public init(
         id: Int,
         sourceText: String,
         translatedText: String,
         box: BoundingBox,
-        fromCache: Bool = false
+        fromCache: Bool = false,
+        lines: [TextLine]? = nil
     ) {
         self.id = id
         self.sourceText = sourceText
         self.translatedText = translatedText
         self.box = box
         self.fromCache = fromCache
+        self.lines = lines
     }
 }
 

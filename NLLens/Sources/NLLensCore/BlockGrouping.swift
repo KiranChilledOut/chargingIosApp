@@ -120,7 +120,9 @@ public enum BlockGrouping {
                 id: index,
                 text: TextNormalization.collapseWhitespace(text),
                 box: box,
-                confidence: confidence
+                confidence: confidence,
+                look: group.count > 1 ? nil : group[0].look,
+                joined: group.count > 1 ? group.flatMap(\.lines) : nil
             )
         }
     }
@@ -188,6 +190,11 @@ public enum BlockGrouping {
         if first.text.trimmingCharacters(in: .whitespaces).hasSuffix(":") {
             return false
         }
+
+        // A heading and the text below it, a title and its small grey subtitle:
+        // close enough to be one paragraph, and set differently because they
+        // are not.
+        if let one = first.look, let other = second.look, !one.isAlike(other) { return false }
 
         let a = first.box
         let b = second.box

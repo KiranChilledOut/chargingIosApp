@@ -6,17 +6,6 @@ import Foundation
 /// them is a secret: an API key is never among them, in any build.
 enum BuildSettings {
 
-    /// Whether whoever runs this build can type in their own API keys.
-    ///
-    /// On for builds run from Xcode, which only reach the developer's own
-    /// phone. Off in what goes to the App Store, where the key screens are not
-    /// hidden but left out: `OWNER_BUILD` decides what is compiled at all.
-    #if OWNER_BUILD
-    static let isOwnerBuild = true
-    #else
-    static let isOwnerBuild = false
-    #endif
-
     /// The server that holds the keys. Nil in a build made without one.
     static let relay: URL? = value("NLLensRelayHost").flatMap { URL(string: "https://\($0)") }
 

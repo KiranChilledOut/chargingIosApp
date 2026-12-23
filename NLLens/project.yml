@@ -26,7 +26,7 @@ settings:
   configs:
     # OWNER_BUILD compiles in the screens for typing API keys. Builds run from
     # Xcode have them; an archive for the App Store is a Release build and does
-    # not. See BuildSettings.isOwnerBuild.
+    # not: there they are left out, not hidden.
     Debug:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG OWNER_BUILD
 

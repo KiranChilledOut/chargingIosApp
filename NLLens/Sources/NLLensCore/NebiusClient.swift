@@ -25,9 +25,9 @@ public enum NebiusError: Swift.Error, Equatable {
     public var userMessage: String {
         switch self {
         case .missingAPIKey:
-            return "No Nebius API key set. Add one in Settings."
+            return "This copy of NL Lens has no AI service set up."
         case .unauthorized:
-            return "Nebius rejected the API key. Check it in Settings."
+            return "Nebius did not accept the key it was given."
         case .rateLimited:
             return "The AI service is busy. Try again in a moment."
         case .serverError(let status, _):

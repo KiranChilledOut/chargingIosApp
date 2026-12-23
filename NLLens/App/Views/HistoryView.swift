@@ -93,6 +93,9 @@ private struct HistoryRow: View {
                 Text(entry.title)
                     .font(Theme.Typeface.reading)
                     .lineLimit(2)
+                    // The line under a row starts here. Left to itself it
+                    // starts at the number of questions.
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
 
                 HStack(spacing: Theme.Space.s) {
                     Text(entry.createdAt, format: .dateTime.day().month().hour().minute())

@@ -140,7 +140,16 @@ and the translation is drawn to look like the screen it covers.
 
 - It compiles the app's own services and viewer; `project.yml` lists which. A
   file that uses `UIApplication.shared` will not compile there.
-- iOS ends it at about 120 MB. Pictures are decoded at 3000 pixels at most.
+- **iOS ends it at about 120 MB**, and an opened screenshot is 13 of those. So
+  shared pictures wait as files (`IncomingPicture`), are opened one at a time,
+  and are no larger than `Picture.mostPixels`. Text recognition keeps a few
+  megabytes every time and does not give them back, which is why
+  `Headroom.fitsAnotherPicture` asks before each one instead of there being a
+  number of pictures that is safe. Builds run from Xcode show how close the last
+  share came, under Settings, Developer: only a real phone can tell.
+- **An app shares a picture as a file, as data, or as an object in memory**, and
+  the last only answers `loadItem`. `loadFileRepresentation` alone said "There
+  was no picture" to those; the simulator test shares both ways.
 - It cannot open the app or Safari. Links open in a page on top.
 - **Two processes, one set of files.** `TranslationCache.refresh` and
   `MemoryStore.refresh` pick up what the other wrote, before use and before
@@ -167,10 +176,10 @@ space** — each was normalized against its own capture — so a stitched docume
 must never be handed to `OverlayRenderer`. `Snapshot.isMultiScreen` is the
 guard.
 
-`TypographyHints` recovers headings from box height relative to the document
-median, because the recognizer reports no font size and reading mode would
-otherwise flatten every long page into undifferentiated text. The ratios are
-relative on purpose: absolute heights vary with device and capture scale.
+`TypographyHints` recovers headings from the size of the letters relative to
+the document's median, because reading mode would otherwise flatten every long
+page into undifferentiated text. Never from the height of the block: a paragraph
+of three lines is as tall as a heading, and was shown as one.
 
 ## The Shortcuts actions
 
@@ -214,7 +223,7 @@ fades after a moment rather than parking on top of the picture.
 ## Losing content is the failure that matters
 
 It is silent: a reader cannot tell a dropped sentence from one that was never
-on screen. Four things guard against it, and none should be tightened without
+on screen. These things guard against it, and none should be tightened without
 a reason better than tidiness.
 
 - **`VisionOCR.minimumConfidence` is 0.** Language correction is off because
@@ -230,6 +239,8 @@ a reason better than tidiness.
   mid-array and the request is wasted.
 - **Omitted ids are re-requested once.** Models drop entries from long lists.
   Without the retry those runs render as untranslated Dutch.
+- **A picture that cannot be opened is an error with its number in it**, not
+  something to skip on the way to the next.
 
 `CompletenessTests` and `BlockGroupingCapTests` pin all of this.
 
@@ -263,41 +274,50 @@ Note `LabeledSection` is not called `Section`: SwiftUI has one, used throughout
   decoder both use `.iso8601` — mismatched strategies write fine and read back
   empty.
 
-## Overlay rendering has three traps
+## Drawing the English
 
-All three were found by comparing a rendered screen against the original, not
-by reading the code.
+The result has to look like the screen it covers, or it cannot be used as one.
+Everything starts from the letters in the picture:
 
-- **Never truncate.** `LayoutFitting` approximates character width, and the
-  real font is usually wider, so its answer overflows the box. With a
-  truncating paragraph style that came out as "…" and the reader lost the end
-  of a sentence without being able to tell. `draw` now takes the estimate as an
-  upper bound and shrinks against real `boundingRect` measurement, wraps rather
-  than truncates, and allows a modest overflow before clipping.
-- **Dominant colour, not mean.** A bright green header with black lettering
-  averages to murky dark green, so the fill reads as a stain and the contrast
-  rule then puts white text on it. Background pixels outnumber glyph pixels, so
-  the modal bucket of a small sampled grid is the background.
+- **The recogniser's boxes are not good enough.** Two amounts of the same size
+  came back 61 and 69 pixels high, and the box of a label can start below the
+  tops of its letters. `LineLook.measure` finds the letters themselves: size,
+  weight, colour, where the pen started, the baseline, an underline, how far
+  the background is free on either side. `VisionOCR.recognize` measures every
+  line as it reads it.
+- **The background is a colour that may change evenly** (`Ground`), which covers
+  flat, gradient and paper in uneven light. On a gradient the most common
+  colour is that of the letters.
+- **A photo is never level.** Half a degree over a full line is a third of its
+  height. `slope` comes from the recogniser's four corners and is followed when
+  measuring, covering and drawing.
+- **Only lines set in the same style are joined** (`LineLook.isAlike` in
+  `BlockGrouping`). A list row's title and its grey subtitle stand as close as
+  two lines of a sentence; joined, they were translated and drawn as one.
+- **An icon read as a letter stays on the screen.** A tick box came back as "V"
+  and the box around the line had it in it, so it was painted over. That box
+  extended the contract by a year. `withoutIcons` is the guard, and
+  `OverlayTests` compares its pixels.
+- **Never cut anything off.** `OverlayLayout` takes the free room first, then
+  more lines, then a smaller size, and past half size it lets the text stick
+  out. `testNothingIsEverCutOff` tries a thousand ways.
+- **What was one size stays one size**, measured a pixel apart or not
+  (`evenOut`), but one label that needs to be tiny does not take the others
+  along (`agreeOnScale`).
 - **A group's box must not enclose an outsider.** On a label/value screen the
-  labels stack in a left column and read exactly like a paragraph. Merging them
-  with the footnote below produced a band spanning the whole row — which then
-  painted over the amounts on the right and erased them.
+  labels stack in a left column and read exactly like a paragraph.
   `wouldSwallowOutsider` is the guard, and a line ending in `:` is treated as a
   complete label that does not absorb the next line.
-- **Sizes are harmonised, not chosen per box.** Each run fitted alone comes out
-  at whatever size its particular English needed, so rows that were identical
-  on the original screen end up visibly different. `LayoutFitting.harmonize`
-  bins runs by original height and gives each bin the smallest size any member
-  needed.
-- **Background is sampled beside a run, not under it.** A large bold heading
-  fills its box with glyphs, so the ink outnumbers the ground and the dominant
-  colour comes back as the *letters* — a green header gets a black patch with
-  white text. The strips above and below a line are the surface it sits on.
-- **Grouping steps over asides.** A block that does not belong used to close
-  the group. An icon in the margin, sitting vertically between two lines of a
-  wrapped date, therefore split it — and the second line stayed on screen
-  untranslated beside its own translation. Narrow, off-column blocks are now
-  set aside and kept as their own block; a wide one still starts a new group.
+- **Grouping steps over asides.** An icon in the margin between two lines of a
+  wrapped date used to split it, and the second line stayed in Dutch beside its
+  own translation. Narrow, off-column blocks are set aside and kept as their own
+  block; a wide one still starts a new group.
+
+All of it is in the core and is tested there on real letter shapes
+(`Fixtures/letters.json`) printed on every kind of background. The app only adds
+fonts and a canvas (`OverlayRenderer`), and sets text at the size it had on the
+phone before enlarging it: at three times that size, iOS spaces letters like a
+poster's.
 
 ## Web search
 

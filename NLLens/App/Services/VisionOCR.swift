@@ -41,6 +41,9 @@ public enum VisionOCR {
     /// never there. So the bias runs hard toward keeping everything.
     public static let minimumConfidence: Float = 0
 
+    /// What is on a picture: every line, where it is, and what its letters look
+    /// like. The last is measured here because it decides which lines belong
+    /// together, and that has to be known before anything is translated.
     public static func recognize(cgImage: CGImage) throws -> [TextBlock] {
         var blocks: [TextBlock] = []
 
@@ -57,10 +60,39 @@ public enum VisionOCR {
                 id: blocks.count,
                 text: text,
                 box: normalizedTopLeftBox(from: observation.boundingBox),
-                confidence: Double(candidate.confidence)
+                confidence: Double(candidate.confidence),
+                look: look(of: observation, text: text, in: cgImage)
             ))
         }
         return blocks
+    }
+
+    /// Nil for text that runs up or down the page. English cannot take its
+    /// place, so on the picture it stays as it is; reading mode has it.
+    private static func look(
+        of observation: VNRecognizedTextObservation, text: String, in picture: CGImage
+    ) -> LineLook? {
+        let width = Double(picture.width), height = Double(picture.height)
+        // Four corners rather than a box: on a photo, a line is rarely level.
+        func corner(_ point: CGPoint) -> (x: Double, y: Double) { (point.x * width, (1 - point.y) * height) }
+        let topLeft = corner(observation.topLeft), topRight = corner(observation.topRight)
+        let bottomLeft = corner(observation.bottomLeft), bottomRight = corner(observation.bottomRight)
+
+        let left = (topLeft.x + bottomLeft.x) / 2, right = (topRight.x + bottomRight.x) / 2
+        guard right - left >= 4 else { return nil }
+        var slope = (topRight.y - topLeft.y + bottomRight.y - bottomLeft.y) / 2 / (right - left)
+        guard abs(slope) < 0.35 else { return nil }
+        // On a screenshot every line is level, whatever the last decimal says.
+        if abs(slope) < 0.004 { slope = 0 }
+
+        let box = LineLook.Box(
+            left: left, top: (topLeft.y + topRight.y) / 2,
+            right: right, bottom: (bottomLeft.y + bottomRight.y) / 2, slope: slope
+        )
+        let rows = box.rows(width: picture.width, height: picture.height)
+        return Pixels(rows: rows, of: picture).map {
+            LineLook.measure($0, firstRow: rows.lowerBound, box: box, text: text)
+        }
     }
 
     /// Where personal details are in a picture, so they can be covered.

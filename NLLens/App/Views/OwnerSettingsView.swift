@@ -1,4 +1,5 @@
 #if OWNER_BUILD
+import LinkPresentation
 import SwiftUI
 import NLLensCore
 
@@ -300,7 +301,28 @@ private struct ExampleScreen: View {
         #if DEBUG
         if let files = Demo.filesToShare() { return files }
         #endif
-        return UIImage(named: "Example").map { [$0] } ?? []
+        return UIImage(named: "Example").map { [SharedExample($0)] } ?? []
+    }
+}
+
+/// The picture itself, with something to show for it at the top of the sheet.
+private final class SharedExample: NSObject, UIActivityItemSource {
+    private let picture: UIImage
+
+    init(_ picture: UIImage) { self.picture = picture }
+
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { picture }
+
+    func activityViewController(
+        _ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?
+    ) -> Any? { picture }
+
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let about = LPLinkMetadata()
+        about.title = "Screenshot"
+        about.iconProvider = NSItemProvider(object: picture)
+        about.imageProvider = NSItemProvider(object: picture)
+        return about
     }
 }
 

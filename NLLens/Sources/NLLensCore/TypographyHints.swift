@@ -12,18 +12,16 @@ public enum TextRole: String, Sendable, Equatable {
 /// Reading mode shows text rather than a picture of text, which means the
 /// visual hierarchy of the original screen — what was a heading, what was
 /// fine print — is otherwise thrown away, and a long screen becomes an
-/// undifferentiated wall. The recognizer does not report font sizes, but the
-/// height of each line's box is a good proxy, so scale each line against the
-/// median for the document.
+/// undifferentiated wall. So each block's letters are compared with what is
+/// usual in the document.
 ///
 /// Judged relatively rather than against fixed thresholds because the absolute
-/// numbers are normalized per capture and vary with device and screenshot
-/// scale; what stays stable is that a heading is markedly taller than the
-/// body around it.
+/// numbers vary with device and screenshot scale; what stays stable is that a
+/// heading is markedly larger than the body around it.
 public enum TypographyHints {
 
-    /// A line this many times the median height reads as a heading.
-    public static let headingRatio: Double = 1.35
+    /// Letters this many times the usual size make a heading.
+    public static let headingRatio: Double = 1.25
     /// Below this, it reads as fine print.
     public static let captionRatio: Double = 0.78
 
@@ -34,7 +32,15 @@ public enum TypographyHints {
             return Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, TextRole.body) })
         }
 
-        let heights = blocks.map(\.box.height).sorted()
+        // The size of its letters, or the height of its lines when nobody
+        // measured them. Never the height of the block: a paragraph is as tall
+        // as a heading, and used to be shown as one.
+        func size(_ block: TranslatedBlock) -> Double {
+            let measured = (block.lines ?? []).compactMap(\.look?.fontSize).sorted()
+            return measured.isEmpty ? block.box.height / Double(max(block.lines?.count ?? 1, 1)) : measured[measured.count / 2]
+        }
+        let sizes = Dictionary(blocks.map { ($0.id, size($0)) }, uniquingKeysWith: { first, _ in first })
+        let heights = blocks.flatMap { [Double](repeating: sizes[$0.id]!, count: max($0.lines?.count ?? 1, 1)) }.sorted()
         let median = heights[heights.count / 2]
         guard median > 0 else {
             return Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, TextRole.body) })
@@ -42,7 +48,7 @@ public enum TypographyHints {
 
         var roles: [Int: TextRole] = [:]
         for block in blocks {
-            let ratio = block.box.height / median
+            let ratio = sizes[block.id]! / median
             if ratio >= headingRatio {
                 roles[block.id] = .heading
             } else if ratio <= captionRatio {

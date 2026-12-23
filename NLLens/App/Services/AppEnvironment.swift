@@ -264,9 +264,11 @@ public final class AppEnvironment: @unchecked Sendable {
         guard hasBeenIntroduced else { return "Open NL Lens first and choose how it should translate." }
         guard usesCloudAI else { return "This needs cloud AI, which is off. You can turn it on in NL Lens, in Settings." }
         if case .none = access {
-            return BuildSettings.isOwnerBuild
-                ? "No Nebius API key set. Add one in Settings."
-                : "This copy of NL Lens has no AI service set up."
+            #if OWNER_BUILD
+            return "No Nebius API key set. Add one in Settings, under Developer."
+            #else
+            return NebiusError.missingAPIKey.userMessage
+            #endif
         }
         return nil
     }
