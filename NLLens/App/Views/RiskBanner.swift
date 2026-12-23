@@ -29,7 +29,8 @@ struct RiskBanner: View {
     var body: some View {
         content
             .padding(Theme.Space.l)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.large))
+            // Close to solid: it has to be read over whatever is on the screen.
+            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.large))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.large)
                     .strokeBorder(tint.opacity(0.55), lineWidth: 1)
@@ -91,9 +92,9 @@ struct RiskBanner: View {
             }
 
             if !assessment.advice.isEmpty {
+                // What to do, which matters more than why.
                 Text(assessment.advice)
-                    .font(Theme.Typeface.detail)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Typeface.detail.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

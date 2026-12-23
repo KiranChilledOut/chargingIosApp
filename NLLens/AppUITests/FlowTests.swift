@@ -129,6 +129,8 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Close"].isHittable)
 
         app.buttons["Show the screen"].tap()
+        // Only the text has this one, and it is there until the fade is over.
+        XCTAssertTrue(app.buttons["Copy all"].waitForNonExistence(timeout: 10))
         picture("21-warning-on-the-screen")
         XCTAssertTrue(app.buttons["Close"].isHittable)
         app.buttons["Close"].tap()
