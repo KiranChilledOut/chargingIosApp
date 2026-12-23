@@ -28,6 +28,26 @@ struct Letters: Decodable {
             [Double](repeating: Double(runs[runs.startIndex + $0 + 1]) / 255, count: Int(runs[runs.startIndex + $0]))
         }
     }
+
+    /// As a camera sees them that is not quite in focus, with a margin of this
+    /// many pixels for what has run out of the letters.
+    func blurred(_ radius: Double) -> (coverage: [Double], width: Int, height: Int, margin: Int) {
+        let margin = Int(radius * 3), wide = width + 2 * margin, high = height + 2 * margin
+        let lens = (-margin...margin).map { exp(-Double($0 * $0) / (2 * radius * radius)) }
+        let whole = lens.reduce(0, +), sharp = coverage
+        var across = [Double](repeating: 0, count: wide * high), result = across
+        for y in 0..<height {
+            for x in 0..<width where sharp[y * width + x] > 0 {
+                for step in 0..<lens.count { across[(y + margin) * wide + x + step] += sharp[y * width + x] * lens[step] / whole }
+            }
+        }
+        for y in margin..<margin + height {
+            for x in 0..<wide where across[y * wide + x] > 0 {
+                for step in 0..<lens.count { result[(y - margin + step) * wide + x] += across[y * wide + x] * lens[step] / whole }
+            }
+        }
+        return (result, wide, high, margin)
+    }
 }
 
 /// A picture made for a test, with real letters on whatever background.
@@ -67,11 +87,12 @@ struct TestPicture {
     }
 
     /// Puts the first ink at `left` and the letters on `baseline`.
-    mutating func write(_ letters: Letters, left: Int, baseline: Int, ink: RGB = .black, slope: Double = 0) {
-        for (place, share) in letters.coverage.enumerated() where share > 0 {
-            let column = place % letters.width
+    mutating func write(_ letters: Letters, left: Int, baseline: Int, ink: RGB = .black, slope: Double = 0, blur: Double = 0) {
+        let (coverage, width, _, margin) = blur > 0 ? letters.blurred(blur) : (letters.coverage, letters.width, letters.height, 0)
+        for (place, share) in coverage.enumerated() where share > 0 {
+            let column = place % width - margin
             let x = left + column
-            let y = baseline - Int(letters.baseline) + place / letters.width + Int((slope * Double(column)).rounded())
+            let y = baseline - Int(letters.baseline) + place / width - margin + Int((slope * Double(column)).rounded())
             let paper = self[x, y]
             self[x, y] = RGB(
                 red: paper.red + (ink.red - paper.red) * share,
@@ -91,6 +112,16 @@ struct TestPicture {
         for step in 0...steps {
             let x = from.0 + (to.0 - from.0) * step / steps, y = from.1 + (to.1 - from.1) * step / steps
             fill(x - 2..<x + 3, y - 2..<y + 3, colour)
+        }
+    }
+
+    mutating func addGrain(_ amount: Double) {
+        var noise = Grain()
+        for y in 0..<height {
+            for x in 0..<width {
+                let grain = Double.random(in: -amount...amount, using: &noise), colour = self[x, y]
+                self[x, y] = RGB(red: min(max(colour.red + grain, 0), 255), green: min(max(colour.green + grain, 0), 255), blue: min(max(colour.blue + grain, 0), 255))
+            }
         }
     }
 
@@ -160,6 +191,7 @@ final class LineLookTests: XCTestCase {
                 XCTAssertEqual(look.weight, letters.weight >= 650 ? .bold : .regular, what)
                 XCTAssertEqual(look.ink, .white, what)
                 XCTAssertLessThan(look.ground.at(100, 100).distance(to: green), 1, what)
+                XCTAssertNil(look.darkness, "\(what) is in focus")
             }
         }
     }
@@ -207,6 +239,54 @@ final class LineLookTests: XCTestCase {
         XCTAssertEqual(look.baseline(at: 960), 90 + 900 * slope, accuracy: 2)
         XCTAssertEqual(look.weight, .regular)
         XCTAssertLessThan(look.ink.distance(to: ink), 40)
+    }
+
+    /// A letter photographed by hand. Blur makes every stroke wide and pale, so
+    /// one by one all lines were bold and grey, and no two of them alike.
+    func testLettersOutOfFocusKeepTheirWeightAndColour() {
+        let black = RGB(red: 43, green: 42, blue: 40), pale = RGB(red: 150, green: 148, blue: 144)
+        let lines = [("link", black), ("label", black), ("until", black), ("accent", black), ("step", black), ("hanging", black), ("link", pale)]
+        var looks: [LineLook] = []
+        for (name, ink) in lines {
+            let letters = Letters.all[name]!
+            var picture = TestPicture { x, y in RGB(red: 246 - x * 0.01, green: 243 - x * 0.01, blue: 234 - y * 0.02) }
+            picture.write(letters, left: 60, baseline: 110, ink: ink, blur: 2.4)
+            picture.addGrain(8)
+            looks.append(picture.look(TestPicture.box(letters, left: 60, baseline: 110), letters.text))
+        }
+        XCTAssertFalse(looks.contains { $0.darkness == nil }, "none has an edge to measure")
+        XCTAssertEqual(looks[0].weight, .bold, "or there would be nothing to put right")
+
+        LineLook.focus(&looks)
+        for ((name, ink), look) in zip(lines, looks) {
+            let letters = Letters.all[name]!
+            XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.12, name)
+            XCTAssertEqual(look.weight == .regular, letters.weight < 650, name)
+            XCTAssertLessThan(look.ink.distance(to: ink), 120, name)
+        }
+        for one in looks[0..<4] { for other in looks[0..<4] { XCTAssertTrue(one.isAlike(other)) } }
+        XCTAssertFalse(looks[0].isAlike(looks[6]), "grey stays grey")
+        XCTAssertFalse(looks[4].isAlike(looks[0]), "a heading stays one")
+    }
+
+    func testNothingIsBroughtIntoFocusThatIsSharp() {
+        let sharp = LineLook(left: 0, right: 400, top: 0, bottom: 40, baseline: 36, fontSize: 48, stroke: 0.141, ink: grey)
+        var looks = [sharp], none: [LineLook] = []
+        LineLook.focus(&looks)
+        LineLook.focus(&none)
+        XCTAssertEqual(looks, [sharp])
+    }
+
+    /// Over the length of a line, specks add up, and joined the line to the
+    /// next: it came out twice as large.
+    func testGrainDoesNotJoinALineToTheNext() {
+        let letters = Letters.all["heading"]!
+        var picture = TestPicture(width: 960, height: 330) { _, _ in RGB(red: 236, green: 233, blue: 226) }
+        for baseline in [100, 190, 280] { picture.write(letters, left: 60, baseline: baseline, ink: dark, blur: 1.6) }
+        picture.addGrain(26)
+        let look = picture.look(TestPicture.box(letters, left: 60, baseline: 190), letters.text)
+        XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.08)
+        XCTAssertEqual(look.baseline, 190, accuracy: 4)
     }
 
     /// By the recogniser's corners "omhoog" hangs down on the right, because its
@@ -346,6 +426,18 @@ final class LineLookTests: XCTestCase {
         XCTAssertNil(look.underline)
     }
 
+    func testTheSideOfACardIsNoMark() {
+        let letters = Letters.all["label"]!
+        var picture = TestPicture(dark)
+        picture.fill(100..<800, 40..<170, .white)
+        picture.write(letters, left: 136, baseline: 110)
+        var box = TestPicture.box(letters, left: 136, baseline: 110)
+        box.left = 84
+        let look = picture.look(box, letters.text)
+        XCTAssertFalse(look.isMarked)
+        XCTAssertEqual(look.left, 136, accuracy: 1)
+    }
+
     /// And here what is around the text is not what it stands on.
     func testABadgeIsTheBackgroundOfItsText() {
         let letters = Letters.all["step"]!
@@ -397,6 +489,7 @@ final class LineLookTests: XCTestCase {
                 let look = picture.look(box, letter + letters.text)
                 XCTAssertEqual(look.left, 124, accuracy: 1, letter)
                 XCTAssertEqual(look.iconBefore, letter != "")
+                XCTAssertTrue(look.isMarked, "where an item of a list begins")
                 XCTAssertEqual(look.ink, .black)
             }
         }

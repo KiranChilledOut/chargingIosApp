@@ -70,11 +70,17 @@ public enum VisionOCR {
         let places = boxes.keys.sorted()
         var compared = places.map { boxes[$0]! }
         LineLook.Box.compare(&compared)
+        var measured: [Int] = [], looks: [LineLook] = []
         for (place, box) in zip(places, compared) {
             let rows = box.rows(width: cgImage.width, height: cgImage.height)
-            blocks[place].look = Pixels(rows: rows, of: cgImage).map {
-                LineLook.measure($0, firstRow: rows.lowerBound, box: box, text: blocks[place].text)
-            }
+            guard let strip = Pixels(rows: rows, of: cgImage) else { continue }
+            measured.append(place)
+            looks.append(LineLook.measure(strip, firstRow: rows.lowerBound, box: box, text: blocks[place].text))
+        }
+        LineLook.focus(&looks)
+        for (place, look) in zip(measured, looks) {
+            blocks[place].look = look
+            blocks[place].box = look.box(width: Double(cgImage.width), height: Double(cgImage.height))
         }
         return blocks
     }

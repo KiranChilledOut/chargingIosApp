@@ -296,9 +296,19 @@ Everything starts from the letters in the picture:
   which the letters stand on one row, level unless another is clearly better.
   On a photo it is followed when measuring, covering and drawing; half a degree
   over a full line is a third of its height.
+- **A photo by hand is a little out of focus**, and blur makes strokes wide and
+  pale. One by one, all lines of a letter came out bold and grey, each a bit
+  differently, and no two were taken for one paragraph. What blur leaves alone
+  is how much ink there is (`darkness`), so `LineLook.focus` compares the lines
+  of a page: most are ordinary text, and half as much ink again is bold.
 - **Only lines set in the same style are joined** (`LineLook.isAlike` in
   `BlockGrouping`). A list row's title and its grey subtitle stand as close as
-  two lines of a sentence; joined, they were translated and drawn as one.
+  two lines of a sentence; joined, they were translated and drawn as one. The
+  items of a list can be that close as well, but each has a mark in front
+  (`beginsItem`).
+- **Lines are grouped by where their letters are** (`LineLook.box`), not by the
+  recogniser's boxes. With a tick box in it, a line was too tall to belong to
+  the next.
 - **An icon beside the words stays on the screen.** A tick box came back as "V"
   and the box around the line had it in it, so it was painted over. That box
   extended the contract by a year. `withoutIcons` is the guard: an icon looks

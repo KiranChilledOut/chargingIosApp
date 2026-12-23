@@ -88,6 +88,8 @@ public enum BlockGrouping {
 
             if fits, let previous = current.last,
                belongTogether(previous, block, options: options),
+               isEvenlySpaced(current + [block]),
+               !beginsItem(block, among: sorted),
                !wouldSwallowOutsider(current + [block], among: sorted) {
                 current.append(block)
                 currentLength += block.text.count
@@ -176,6 +178,30 @@ public enum BlockGrouping {
         let overlapEnd = Swift.min(column.maxX, block.box.maxX)
         let overlap = Swift.max(0, overlapEnd - overlapStart)
         return overlap / block.box.width < 0.5
+    }
+
+    /// Whether there is something small in front of a line: a check mark, a
+    /// bullet, a number. In a list the items can be as close as the lines of a
+    /// sentence, but each of them begins with one.
+    static func beginsItem(_ block: TextBlock, among all: [TextBlock]) -> Bool {
+        guard let line = block.look else { return false }
+        return line.isMarked || all.contains { other in
+            guard other.id != block.id, other.text.count <= 3, let mark = other.look else { return false }
+            let gap = line.left - mark.right
+            let shared = min(line.bottom, mark.bottom) - max(line.top, mark.top)
+            return gap > 0 && gap < 2.5 * line.fontSize && mark.right - mark.left < 2.5 * line.fontSize
+                && shared > 0.5 * min(line.bottom - line.top, mark.bottom - mark.top)
+        }
+    }
+
+    /// Whether the last line is no further from the one above it than that is
+    /// from the one before. A little more space is all that some screens put
+    /// between two paragraphs.
+    static func isEvenlySpaced(_ group: [TextBlock]) -> Bool {
+        let looks = group.suffix(3).compactMap(\.look)
+        guard looks.count == 3 else { return true }
+        let heights = looks.map { $0.baseline(at: looks[1].left) }
+        return heights[2] - heights[1] < 1.2 * (heights[1] - heights[0])
     }
 
     static func belongTogether(

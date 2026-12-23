@@ -121,15 +121,32 @@ final class PictureTests: XCTestCase {
 final class OverlayTests: XCTestCase {
 
     func testTheEnglishIsThereToReadAndTheDutchIsGone() throws {
-        let dutch = try Picture.upright(XCTUnwrap(UIImage(named: "Example")))
+        try check(Picture.upright(XCTUnwrap(UIImage(named: "Example"))), "drawn")
+    }
+
+    /// As it reaches the share sheet from an app that has it in memory. The
+    /// recogniser then takes the tick box for part of the line beside it, and
+    /// "one year" once stayed in Dutch.
+    func testAJPEGOfItComesOutTheSame() throws {
+        let jpeg = try XCTUnwrap(XCTUnwrap(UIImage(named: "Example")).jpegData(compressionQuality: 0.95))
+        try check(XCTUnwrap(Picture.load(jpeg)), "drawn from a JPEG")
+    }
+
+    private func check(_ dutch: UIImage, _ name: String) throws {
         let before = try XCTUnwrap(dutch.cgImage)
-        let blocks = BlockGrouping.group(try VisionOCR.recognize(cgImage: before)).map {
+        let found = try VisionOCR.recognize(cgImage: before)
+        let reading = XCTAttachment(data: try JSONEncoder().encode(found), uniformTypeIdentifier: "public.json")
+        reading.name = "\(name), read"
+        reading.lifetime = .keepAlways
+        add(reading)
+
+        let blocks = BlockGrouping.group(found).map {
             TranslatedBlock(id: $0.id, sourceText: $0.text, translatedText: DemoServer.english(for: $0.text), box: $0.box, lines: $0.lines)
         }
         let after = try XCTUnwrap(OverlayRenderer.render(image: dutch, blocks: blocks).cgImage)
 
         let attachment = XCTAttachment(image: UIImage(cgImage: after))
-        attachment.name = "drawn"
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
 

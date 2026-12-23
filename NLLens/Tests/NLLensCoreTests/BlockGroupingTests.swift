@@ -3,6 +3,55 @@ import XCTest
 
 final class BlockGroupingTests: XCTestCase {
 
+    private func line(_ id: Int, _ text: String, left: Double, baseline: Double, length: Double = 700, size: Double = 48, isMarked: Bool = false) -> TextBlock {
+        let look = LineLook(
+            left: left, right: left + length, top: baseline - 0.74 * size, bottom: baseline + 0.21 * size,
+            baseline: baseline, fontSize: size, isMarked: isMarked
+        )
+        return TextBlock(id: id, text: text, box: look.box(width: 1206, height: 2622), look: look)
+    }
+
+    /// As close as two lines of a sentence can be, and each with a mark of its
+    /// own, whether or not the recogniser read that.
+    func testEachItemOfAListIsItsOwn() {
+        let items = [line(0, "Vóór 23.59 uur besteld", left: 120, baseline: 500), line(1, "Gratis retourneren", left: 120, baseline: 580)]
+        XCTAssertEqual(BlockGrouping.group(items).count, 1, "without marks it could be a sentence")
+
+        let marks = [line(2, "✓", left: 52, baseline: 498, length: 34), line(3, "✓", left: 52, baseline: 578, length: 34)]
+        XCTAssertEqual(BlockGrouping.group(items + marks).count, 4)
+        XCTAssertEqual(BlockGrouping.group([items[0], line(1, "Gratis retourneren", left: 120, baseline: 580, isMarked: true)]).count, 2)
+
+        // The second line of an item has none.
+        let long = [items[0], marks[0], line(1, "en morgen in huis", left: 120, baseline: 580)]
+        XCTAssertEqual(BlockGrouping.group(long).map(\.text), ["✓", "Vóór 23.59 uur besteld en morgen in huis"])
+    }
+
+    func testALittleMoreSpaceBeginsAnotherParagraph() {
+        let page = [500.0, 562, 624, 706, 768].enumerated().map { line($0.offset, "regel \($0.offset)", left: 60, baseline: $0.element) }
+        XCTAssertEqual(BlockGrouping.group(page).map(\.text), ["regel 0 regel 1 regel 2", "regel 3 regel 4"])
+    }
+
+    /// As the recogniser saw a sentence beside a tick box: the tick box by
+    /// itself, and once more as part of the first line. That made the line too
+    /// tall to belong to the next one, and "one year" stayed in Dutch.
+    func testALineBesideATickBoxIsJoinedWithTheNext() {
+        let first = Letters.all["label"]!, second = Letters.all["accent"]!
+        var picture = TestPicture(height: 260)
+        picture.fill(40..<112, 50..<122, RGB(red: 15, green: 107, blue: 79))
+        picture.write(first, left: 150, baseline: 100)
+        picture.write(second, left: 150, baseline: 166)
+        let boxes: [(String, LineLook.Box)] = [
+            ("V", .init(left: 40, top: 50, right: 112, bottom: 122)),
+            ("V " + first.text, .init(left: 38, top: 46, right: 460, bottom: 126)),
+            (second.text, TestPicture.box(second, left: 150, baseline: 166)),
+        ]
+        let blocks = boxes.enumerated().map { id, line in
+            let look = picture.look(line.1, line.0)
+            return TextBlock(id: id, text: line.0, box: look.box(width: 900, height: 260), look: look)
+        }
+        XCTAssertEqual(BlockGrouping.group(blocks).map(\.text), ["V", "V Huidig bedrag één uur"])
+    }
+
     private func line(_ id: Int, _ text: String, y: Double, x: Double = 0.1, width: Double = 0.6) -> TextBlock {
         TextBlock(
             id: id, text: text,

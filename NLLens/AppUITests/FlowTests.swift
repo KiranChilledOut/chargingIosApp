@@ -72,7 +72,7 @@ final class FlowTests: XCTestCase {
         // The controls fade so that it looks like the screen it replaces.
         XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
         picture("06-overlay")
-        let overlay = try read()
+        let overlay = XCUIScreen.main.screenshot()
 
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)).tap()
         wait(for: app.buttons["Read as text"])
@@ -98,7 +98,7 @@ final class FlowTests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         wait(for: app.staticTexts["History"])
         picture("10-history")
-        checkEnglish(overlay)
+        try checkEnglish(on: overlay)
     }
 
     @MainActor
@@ -130,7 +130,7 @@ final class FlowTests: XCTestCase {
 
         wait(for: app.buttons["Read as text"], 60)
         picture("14-on-top")
-        let overlay = try read()
+        let overlay = XCUIScreen.main.screenshot()
         app.buttons["Explain this screen"].tap()
         wait(for: app.staticTexts["Watch out"], 40)
         picture("15-explained-on-top")
@@ -140,7 +140,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
         wait(for: app.images["The example, in Dutch"])
         picture("16-back-where-it-was")
-        checkEnglish(overlay)
+        try checkEnglish(on: overlay)
     }
 
     /// Two at once, as files: what sharing screenshots from Photos does. They
@@ -178,25 +178,22 @@ final class FlowTests: XCTestCase {
 
     // MARK: - What is on the screen
 
-    /// The overlay is one picture to the system. So it is read the way a person
-    /// would: by looking.
-    @MainActor
-    private func read() throws -> String {
+    /// Both lines of the heading and both beside the tick box, read the way a
+    /// person would: by looking. To the system the overlay is one picture.
+    ///
+    /// Last in a test, because it takes seconds, and the controls on the screen
+    /// do not wait that long.
+    private func checkEnglish(on screen: XCUIScreenshot, line: UInt = #line) throws {
         let request = VNRecognizeTextRequest()
         request.usesLanguageCorrection = false
-        try VNImageRequestHandler(cgImage: XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-    }
+        try VNImageRequestHandler(cgImage: XCTUnwrap(screen.image.cgImage)).perform([request])
+        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
 
-    /// Both lines of the heading and both beside the tick box. The recogniser
-    /// is not the same in every process: in the extension it once took the tick
-    /// box for a letter, and half of that sentence stayed in Dutch.
-    private func checkEnglish(_ text: String, line: UInt = #line) {
         for english in ["Your monthly payment", "going up", "extend my contract", "one year"] {
-            XCTAssertTrue(text.contains(english), "\(english) is missing:\n\(text)", line: line)
+            XCTAssertTrue(text.contains(english), "\(english) is missing: \(text)", line: line)
         }
         for dutch in ["termijnbedrag", "omhoog", "verleng", "jaar"] {
-            XCTAssertFalse(text.contains(dutch), "\(dutch) still shows:\n\(text)", line: line)
+            XCTAssertFalse(text.contains(dutch), "\(dutch) still shows: \(text)", line: line)
         }
     }
 
