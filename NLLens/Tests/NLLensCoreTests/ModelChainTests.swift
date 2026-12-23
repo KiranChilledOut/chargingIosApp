@@ -106,7 +106,7 @@ final class ModelFallbackRunTests: XCTestCase {
         XCTAssertEqual(attempt.model, "b")
         XCTAssertTrue(attempt.usedFallback)
         XCTAssertEqual(attempt.skipped.map(\.model), ["a"])
-        XCTAssertTrue(attempt.skipped[0].reason.contains("wrong shape"))
+        XCTAssertTrue(attempt.skipped[0].reason.contains("could not be read"))
         let tried = await calls.models
         XCTAssertEqual(tried, ["a", "b"])
     }

@@ -307,18 +307,16 @@ final class MemoryInThePipelineTests: XCTestCase {
 /// happened to be, by luck rather than by the message.
 final class FailureTextTests: XCTestCase {
 
-    func testAModelIgnoringTheSchemaIsNamedAsAModelChoice() {
-        let message = FailureText.describe(JSONExtraction.Error.decodingFailed("x"))
-        XCTAssertTrue(message.lowercased().contains("wrong shape"))
-        XCTAssertTrue(
-            message.contains("text model in Settings"),
-            "the fix is a setting, so say which one"
-        )
+    func testAnUnreadableAnswerSaysSoWithoutSendingAnyoneToASettingTheyLack() {
+        for error in [JSONExtraction.Error.decodingFailed("x"), .noJSONFound] {
+            let message = FailureText.describe(error)
+            XCTAssertTrue(message.contains("could not be read"))
+            XCTAssertFalse(message.contains("Settings"), "the App Store version has no model setting")
+        }
     }
 
-    func testNoJSONIsAlsoAModelProblem() {
-        let message = FailureText.describe(JSONExtraction.Error.noJSONFound)
-        XCTAssertTrue(message.contains("text model in Settings"))
+    func testTheServersDecisionsKeepTheirOwnWording() {
+        XCTAssertEqual(FailureText.describe(RelayError.updateApp), RelayError.updateApp.userMessage)
     }
 
     func testNebiusErrorsKeepTheirOwnWording() {

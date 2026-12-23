@@ -29,17 +29,17 @@ public enum NebiusError: Swift.Error, Equatable {
         case .unauthorized:
             return "Nebius rejected the API key. Check it in Settings."
         case .rateLimited:
-            return "Rate limited by Nebius. Try again in a moment."
+            return "The AI service is busy. Try again in a moment."
         case .serverError(let status, _):
-            return "Nebius server error (\(status)). Try again shortly."
+            return "The AI service had a problem (\(status)). Try again shortly."
         case .clientError(_, let message):
-            return message.isEmpty ? "Request rejected by Nebius." : message
+            return message.isEmpty ? "The AI service could not handle that request." : message
         case .invalidResponse:
-            return "Unexpected response from Nebius."
+            return "The AI service gave an unexpected answer. Try again."
         case .emptyCompletion:
             return "The model returned nothing. Try again."
         case .truncated:
-            return "The model ran out of room before answering. Try a shorter question, or pick a different text model in Settings."
+            return "The model ran out of room before answering. Try a shorter question."
         }
     }
 }
@@ -230,10 +230,9 @@ public struct NebiusClient: Sendable {
         let request = HTTPRequest(
             url: configuration.baseURL.appendingPathComponent("chat/completions"),
             method: "POST",
-            headers: [
-                "Authorization": "Bearer \(configuration.apiKey)",
-                "Content-Type": "application/json",
-            ],
+            headers: configuration.authorization.merging(
+                ["Content-Type": "application/json"], uniquingKeysWith: { $1 }
+            ),
             body: body,
             timeout: configuration.requestTimeout
         )
@@ -267,10 +266,9 @@ public struct NebiusClient: Sendable {
         let request = HTTPRequest(
             url: configuration.baseURL.appendingPathComponent("chat/completions"),
             method: "POST",
-            headers: [
-                "Authorization": "Bearer \(configuration.apiKey)",
-                "Content-Type": "application/json",
-            ],
+            headers: configuration.authorization.merging(
+                ["Content-Type": "application/json"], uniquingKeysWith: { $1 }
+            ),
             body: body,
             timeout: configuration.requestTimeout
         )
@@ -287,7 +285,7 @@ public struct NebiusClient: Sendable {
         let request = HTTPRequest(
             url: configuration.baseURL.appendingPathComponent("models"),
             method: "GET",
-            headers: ["Authorization": "Bearer \(configuration.apiKey)"],
+            headers: configuration.authorization,
             body: nil,
             timeout: configuration.requestTimeout
         )
@@ -322,6 +320,9 @@ public struct NebiusClient: Sendable {
                 let error = Self.mapStatus(response.statusCode, body: response.body)
                 if !error.isRetryable { throw error }
                 lastError = error
+            } catch let error as RelayError {
+                // The server has decided. Asking again changes nothing.
+                throw error
             } catch let error as NebiusError {
                 if !error.isRetryable { throw error }
                 lastError = error

@@ -158,6 +158,7 @@ public struct TavilyClient: Sendable {
     private let baseURL: URL
     private let transport: any HTTPTransport
     private let timeout: TimeInterval
+    private let viaRelay: Bool
 
     public init(
         apiKey: String,
@@ -169,9 +170,19 @@ public struct TavilyClient: Sendable {
         self.baseURL = baseURL
         self.transport = transport
         self.timeout = timeout
+        viaRelay = false
     }
 
-    public var isUsable: Bool { !apiKey.isEmpty }
+    /// Searches through NL Lens's own server, which holds the key.
+    public init(relay server: URL, transport: any HTTPTransport, timeout: TimeInterval = 20) {
+        apiKey = ""
+        baseURL = server.appendingPathComponent("v1")
+        self.transport = transport
+        self.timeout = timeout
+        viaRelay = true
+    }
+
+    public var isUsable: Bool { viaRelay || !apiKey.isEmpty }
 
     /// Pulls a usable key out of whatever was pasted.
     ///
@@ -226,13 +237,11 @@ public struct TavilyClient: Sendable {
         let request = HTTPRequest(
             url: baseURL.appendingPathComponent("search"),
             method: "POST",
-            headers: [
-                // Bearer, not an `api_key` body field. Tavily deprecated the
-                // body form and newer keys reject it outright — a mistake that
-                // fails as an auth error with nothing pointing at the cause.
-                "Authorization": "Bearer \(apiKey)",
-                "Content-Type": "application/json",
-            ],
+            // Bearer, not an `api_key` body field. Tavily deprecated the body
+            // form and newer keys reject it outright — a mistake that fails as
+            // an auth error with nothing pointing at the cause.
+            headers: (viaRelay ? [:] : ["Authorization": "Bearer \(apiKey)"])
+                .merging(["Content-Type": "application/json"], uniquingKeysWith: { $1 }),
             body: try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
             timeout: timeout
         )

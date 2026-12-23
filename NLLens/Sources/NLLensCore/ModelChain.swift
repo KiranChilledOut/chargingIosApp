@@ -98,7 +98,8 @@ public enum ModelFallback {
         case is URLError:
             return false
 
-        case is PipelineError, is WebSearchError:
+        // The server's decision about this phone, whatever the model.
+        case is PipelineError, is WebSearchError, is RelayError:
             return false
 
         default:

@@ -129,3 +129,87 @@ final class CacheTests: XCTestCase {
         XCTAssertEqual(result.misses.map(\.text), ["Annuleren"])
     }
 }
+
+/// The app and its share-sheet extension are two processes with one cache
+/// file. Each of these is one of them losing the other's work.
+final class SharedFileTests: XCTestCase {
+
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func testTheAppSeesWhatTheExtensionTranslated() async throws {
+        let file = folder.appendingPathComponent("cache.jsonl")
+        let app = TranslationCache(fileURL: file)
+        let share = TranslationCache(fileURL: file)
+        try await app.refresh()
+
+        await share.store(nl: "Betalen", en: "Pay")
+        try await share.flush()
+
+        try await app.refresh()
+        let found = await app.lookup("Betalen")
+        XCTAssertEqual(found?.en, "Pay")
+    }
+
+    func testTidyingUpDoesNotEraseWhatTheOtherWrote() async throws {
+        let file = folder.appendingPathComponent("cache.jsonl")
+        let app = TranslationCache(fileURL: file)
+        let share = TranslationCache(fileURL: file)
+        // Enough superseded lines that the app's next save rewrites the file.
+        for count in 0..<200 { await app.store(nl: "Teller", en: "Counter \(count)") }
+        try await share.refresh()
+        await share.store(nl: "Opzeggen", en: "Cancel")
+        try await share.flush()
+
+        try await app.flush()
+
+        let fresh = TranslationCache(fileURL: file)
+        try await fresh.refresh()
+        let kept = await fresh.lookup("Opzeggen")
+        let latest = await fresh.lookup("Teller")
+        XCTAssertEqual(kept?.en, "Cancel")
+        XCTAssertEqual(latest?.en, "Counter 199")
+    }
+
+    func testRefreshingKeepsWhatIsNotSavedYet() async throws {
+        let file = folder.appendingPathComponent("cache.jsonl")
+        let app = TranslationCache(fileURL: file)
+        let share = TranslationCache(fileURL: file)
+        await app.store(nl: "Huur", en: "Rent")
+        await share.pin(nl: "Borg", en: "Deposit")
+        try await share.flush()
+
+        try await app.refresh()
+        try await app.flush()
+
+        try await share.refresh()
+        let rent = await share.lookup("Huur")
+        let deposit = await share.lookup("Borg")
+        XCTAssertEqual(rent?.en, "Rent")
+        XCTAssertEqual(deposit?.pinned, true)
+    }
+
+    func testFactsLearnedInTheExtensionSurviveTheApp() async throws {
+        let file = folder.appendingPathComponent("memory.jsonl")
+        let app = MemoryStore(fileURL: file)
+        let share = MemoryStore(fileURL: file)
+        try await app.record([MemoryFact(key: "housing", label: "Housing", value: "Rents")])
+        try await share.record([MemoryFact(key: "energy-provider", label: "Provider", value: "Zon")])
+
+        // Removing one rewrites the whole file.
+        try await app.forget(key: "housing")
+
+        let fresh = MemoryStore(fileURL: file)
+        try await fresh.refresh()
+        let left = await fresh.all.map(\.key)
+        XCTAssertEqual(left, ["energy-provider"])
+    }
+}

@@ -44,3 +44,33 @@ final class RedactionChecksumTests: XCTestCase {
         XCTAssertFalse(Redactor.isValidLuhn("4111111111111112"))
     }
 }
+
+/// A picture shows what the text would have hidden, so it is covered in the
+/// picture as well before one is sent.
+final class LookalikeTests: XCTestCase {
+
+    private func found(_ text: String, _ policy: Redactor.Policy = .standard) -> [String] {
+        Redactor.lookalikes(in: text, policy: policy).map { "\($0.kind.rawValue):\(text[$0.range])" }
+    }
+
+    func testFindsWhereEachDetailIs() {
+        XCTAssertEqual(found("Rekening NL91 ABNA 0417 1643 00 op naam van"), ["IBAN:NL91 ABNA 0417 1643 00"])
+        XCTAssertEqual(found("Mail anna@example.nl of bel 0612345678"), ["EMAIL:anna@example.nl", "PHONE:0612345678"])
+        XCTAssertEqual(found("Bedrag € 214,60 voor 15 januari"), [])
+    }
+
+    func testAMisreadDigitDoesNotLeaveTheNumberShowing() {
+        // Both fail their check digits, as they would after one misread
+        // character. In the picture the right number is still there.
+        let iban = "NL91 ABNA 0417 1643 08"
+        let bsn = "123456789"
+        XCTAssertTrue(Redactor.redact(text: iban).map.isEmpty)
+        XCTAssertEqual(found("IBAN \(iban)"), ["IBAN:\(iban)"])
+        XCTAssertEqual(found("BSN: \(bsn)"), ["BSN:\(bsn)"])
+    }
+
+    func testFollowsThePostcodeSetting() {
+        XCTAssertEqual(found("1012 AB Amsterdam"), [])
+        XCTAssertEqual(found("1012 AB Amsterdam", .strict), ["POSTCODE:1012 AB"])
+    }
+}

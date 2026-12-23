@@ -16,6 +16,10 @@ public struct NebiusConfiguration: Sendable, Equatable, Codable {
     public var requestTimeout: TimeInterval
     public var maxRetries: Int
 
+    /// Goes to NL Lens's own server, which holds the key. Requests then carry
+    /// a signature (`RelayTransport`) and no key at all.
+    public var viaRelay = false
+
     /// Defaults point at models observed on Token Factory, but the catalog
     /// changes. The app fetches `/v1/models` at runtime and lets you pick,
     /// so a wrong default here is a one-tap fix rather than a rebuild.
@@ -57,7 +61,26 @@ public struct NebiusConfiguration: Sendable, Equatable, Codable {
     }
 
     public var isUsable: Bool {
-        !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        viaRelay || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// For a copy of the app without a key: everything through the server at
+    /// `server`, which is `https://host` without a path.
+    public static func relay(server: URL) -> NebiusConfiguration {
+        var configuration = NebiusConfiguration(
+            baseURL: server.appendingPathComponent("v1"),
+            apiKey: "",
+            textModel: ModelChain.relayText.primary,
+            visionModel: ModelChain.relayVision.primary,
+            // Longer than Nebius directly: the server may be waiting on it.
+            requestTimeout: 60
+        )
+        configuration.viaRelay = true
+        return configuration
+    }
+
+    var authorization: [String: String] {
+        viaRelay ? [:] : ["Authorization": "Bearer \(apiKey)"]
     }
 }
 

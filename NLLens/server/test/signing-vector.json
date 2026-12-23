@@ -1,0 +1,10 @@
+{
+  "comment": "Read by the server's tests and by the app's (RelayTests.swift), so the two always sign the same text.",
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "time": "1798000000",
+  "nonce": "AAECAwQFBgcICQoLDA0ODw",
+  "body": "{\"model\":\"text-1\"}",
+  "bodySHA256": "1ed9ac5e689bf6f58125d3c73bf5329d9972d2d3f8b949b18c32ed128b896ce9",
+  "signedText": "nllens-v1\nPOST\n/v1/chat/completions\n1798000000\nAAECAwQFBgcICQoLDA0ODw\n1ed9ac5e689bf6f58125d3c73bf5329d9972d2d3f8b949b18c32ed128b896ce9"
+}

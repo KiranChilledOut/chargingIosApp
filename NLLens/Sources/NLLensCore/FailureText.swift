@@ -19,6 +19,8 @@ public enum FailureText {
             return error.userMessage
         case let error as WebSearchError:
             return error.userMessage
+        case let error as RelayError:
+            return error.userMessage
         case let error as PipelineError:
             return describe(error)
         case let error as JSONExtraction.Error:
@@ -41,17 +43,14 @@ public enum FailureText {
         }
     }
 
-    /// A model that will not follow the schema is a model choice, and saying
-    /// so is the difference between a setting someone can change and a bug
-    /// they cannot.
+    /// Every backup model has failed the same way by the time this is shown.
+    /// It used to advise choosing another model in Settings, which is not
+    /// there in the App Store version: advice nobody can follow is worse than
+    /// none.
     static func describe(_ error: JSONExtraction.Error) -> String {
         switch error {
-        case .noJSONFound:
-            return "The model replied with no usable JSON. Some models ignore the "
-                + "response format — try a different text model in Settings."
-        case .decodingFailed:
-            return "The model replied in the wrong shape. Some models ignore the "
-                + "response format — try a different text model in Settings."
+        case .noJSONFound, .decodingFailed:
+            return "The AI's answer could not be read. Try again."
         }
     }
 

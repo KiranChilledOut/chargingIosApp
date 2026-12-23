@@ -41,6 +41,8 @@ public actor TranslationCache {
     private var lineCount: Int = 0
     private let fileURL: URL
     private let fileManager: FileManager
+    /// The file as this actor last read or left it.
+    private var known: FileMark?
 
     public init(fileURL: URL, fileManager: FileManager = .default) {
         self.fileURL = fileURL
@@ -78,6 +80,24 @@ public actor TranslationCache {
                 continue
             }
             entries[entry.k] = entry
+        }
+        known = FileMark(of: fileURL, fileManager)
+    }
+
+    /// Reads the file if it is not as this actor left it.
+    ///
+    /// The app and its share-sheet extension are separate processes with one
+    /// file between them. Without this the app would go on with what it read
+    /// at launch, and its next compaction would erase everything translated
+    /// from the share sheet since. Cheap enough to call before every use.
+    public func refresh() throws {
+        guard FileMark(of: fileURL, fileManager) != known else { return }
+        let unsaved = pending
+        try load()
+        for entry in unsaved {
+            if let existing = entries[entry.k], existing.pinned, !entry.pinned { continue }
+            entries[entry.k] = entry
+            pending.append(entry)
         }
     }
 
@@ -137,6 +157,7 @@ public actor TranslationCache {
     @discardableResult
     public func flush() throws -> Int {
         guard !pending.isEmpty else { return 0 }
+        try refresh()
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -151,6 +172,7 @@ public actor TranslationCache {
         let written = pending.count
         lineCount += written
         pending.removeAll()
+        known = FileMark(of: fileURL, fileManager)
 
         // Rewriting once the log is mostly superseded entries keeps startup
         // reads bounded no matter how long the app has been in use.
@@ -178,6 +200,7 @@ public actor TranslationCache {
         // dependable on swift-corelibs-foundation.
         try payload.write(to: fileURL, options: .atomic)
         lineCount = entries.count
+        known = FileMark(of: fileURL, fileManager)
     }
 
     public func removeAll() throws {
@@ -187,6 +210,7 @@ public actor TranslationCache {
         if fileManager.fileExists(atPath: fileURL.path) {
             try fileManager.removeItem(at: fileURL)
         }
+        known = nil
     }
 
     // MARK: - File plumbing
@@ -211,5 +235,21 @@ public actor TranslationCache {
         defer { try? handle.close() }
         try handle.seekToEnd()
         try handle.write(contentsOf: data)
+    }
+}
+
+/// Enough about a file to tell whether someone else has written to it.
+struct FileMark: Equatable {
+    let size: Int
+    let modified: Date
+
+    /// Nil when there is no file.
+    init?(of url: URL, _ fileManager: FileManager) {
+        guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
+              let size = (attributes[.size] as? NSNumber)?.intValue,
+              let modified = attributes[.modificationDate] as? Date
+        else { return nil }
+        self.size = size
+        self.modified = modified
     }
 }

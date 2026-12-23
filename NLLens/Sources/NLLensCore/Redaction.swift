@@ -178,38 +178,9 @@ public enum Redactor {
         counter: inout Int,
         map: inout RedactionMap
     ) -> String {
-        var candidates: [(range: NSRange, kind: RedactionSpan.Kind, value: String)] = []
         let ns = text as NSString
-        let full = NSRange(location: 0, length: ns.length)
-
-        for (kind, pattern) in patterns where policy.kinds.contains(kind) {
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            for match in regex.matches(in: text, range: full) {
-                let value = ns.substring(with: match.range)
-                guard passesChecksum(value, kind: kind) else { continue }
-                candidates.append((match.range, kind, value))
-            }
-        }
-        guard !candidates.isEmpty else { return text }
-
-        // Longer matches win: an IBAN must not be shredded by the card or BSN
-        // pattern matching a slice of its digits.
-        candidates.sort {
-            $0.range.length != $1.range.length
-                ? $0.range.length > $1.range.length
-                : $0.range.location < $1.range.location
-        }
-
-        var claimed: [NSRange] = []
-        var accepted: [(range: NSRange, kind: RedactionSpan.Kind, value: String)] = []
-        for candidate in candidates {
-            let overlaps = claimed.contains { NSIntersectionRange($0, candidate.range).length > 0 }
-            if overlaps { continue }
-            claimed.append(candidate.range)
-            accepted.append(candidate)
-        }
-
-        accepted.sort { $0.range.location < $1.range.location }
+        let accepted = find(in: text, policy: policy, checked: true)
+        guard !accepted.isEmpty else { return text }
 
         var result = ""
         var cursor = 0
@@ -233,6 +204,54 @@ public enum Redactor {
         }
         result += ns.substring(from: cursor)
         return result
+    }
+
+    private typealias Match = (range: NSRange, kind: RedactionSpan.Kind, value: String)
+
+    /// Sensitive values in reading order, none overlapping another.
+    private static func find(in text: String, policy: Policy, checked: Bool) -> [Match] {
+        let ns = text as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        var candidates: [Match] = []
+
+        for (kind, pattern) in patterns where policy.kinds.contains(kind) {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for match in regex.matches(in: text, range: full) {
+                let value = ns.substring(with: match.range)
+                guard !checked || passesChecksum(value, kind: kind) else { continue }
+                candidates.append((match.range, kind, value))
+            }
+        }
+
+        // Longer matches win: an IBAN must not be shredded by the card or BSN
+        // pattern matching a slice of its digits.
+        candidates.sort {
+            $0.range.length != $1.range.length
+                ? $0.range.length > $1.range.length
+                : $0.range.location < $1.range.location
+        }
+
+        var accepted: [Match] = []
+        for candidate in candidates
+        where !accepted.contains(where: { NSIntersectionRange($0.range, candidate.range).length > 0 }) {
+            accepted.append(candidate)
+        }
+        return accepted.sorted { $0.range.location < $1.range.location }
+    }
+
+    /// Where something in a line of text looks like a personal detail, so it
+    /// can be covered in the picture the line was read from.
+    ///
+    /// Looser than `redact` on purpose: it only has to look like one, not to
+    /// pass its check digits. The recognizer misreads a digit now and then,
+    /// and a number that fails its check because of that is still there to be
+    /// read in the picture. An order number covered by mistake costs little.
+    public static func lookalikes(
+        in text: String, policy: Policy = .standard
+    ) -> [(kind: RedactionSpan.Kind, range: Range<String.Index>)] {
+        find(in: text, policy: policy, checked: false).compactMap { match in
+            Range(match.range, in: text).map { (match.kind, $0) }
+        }
     }
 
     private static func passesChecksum(_ value: String, kind: RedactionSpan.Kind) -> Bool {

@@ -1,0 +1,69 @@
+# Cloudflare Worker for NL Lens. A template: ../setup.sh fills in the parts in
+# capitals and writes wrangler.local.toml, which stays on your Mac. Change a
+# limit here, then run ../setup.sh again.
+#
+# Nothing in either file is secret. The keys are set with `wrangler secret
+# put`, by ../setup.sh, and live only on Cloudflare.
+name = "nllens-relay"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nllens"
+database_id = "REPLACE_WITH_DATABASE_ID"
+
+# Once a day: forget old counters, and swap models Nebius has retired.
+[triggers]
+crons = ["17 4 * * *"]
+
+# Bursts. The daily limits below are what cap the cost.
+[[ratelimits]]
+name = "BURST"
+namespace_id = "7301"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "ENROL"
+namespace_id = "7302"
+simple = { limit = 20, period = 60 }
+
+# Errors are logged so you can see what is wrong. Requests are not: even
+# without their contents, that would be a record of who used the app when.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[vars]
+# The only apps this server answers: "TEAMID.bundle.id", comma-separated.
+APP_IDS = "REPLACE_WITH_APP_ID"
+# Shown on /privacy and /support.
+PUBLISHER = "REPLACE_WITH_PUBLISHER"
+CONTACT_EMAIL = "REPLACE_WITH_CONTACT_EMAIL"
+ZERO_DATA_RETENTION = "REPLACE_WITH_ZERO_DATA_RETENTION"
+
+# What a day can cost, in US dollars: everyone together, and one phone. Your
+# own phone has no limit but counts towards the total.
+TOTAL_DAILY_USD = "3"
+DEVICE_DAILY_USD = "0.10"
+# Nebius's price for the first text model, per million tokens. Update these
+# when you change the model or Nebius changes its price.
+PRICE_INPUT_USD = "0.30"
+PRICE_OUTPUT_USD = "1.20"
+# Web lookups. Tavily's free plan is 1,000 a month.
+TOTAL_DAILY_SEARCHES = "30"
+DEVICE_DAILY_SEARCHES = "10"
+
+# Tried in order. The app only ever says "first text model"; which one that is
+# is decided here, for every phone at once.
+TEXT_MODELS = "deepseek-ai/DeepSeek-V4.1-Flash-1017,Qwen/Qwen3-30B-A3B-Instruct-2507,openai/gpt-oss-120b"
+VISION_MODELS = "deepseek-ai/DeepSeek-V4.1-Flash-1017,google/gemma-3-27b-it,nvidia/Nemotron-3.5-Super-VL"
+
+# Set to a build number to make older versions of the app ask for an update.
+MIN_BUILD = ""
+
+# Secrets, set by ../setup.sh and never written to a file:
+#   NEBIUS_API_KEY   TAVILY_API_KEY   RELAY_SECRET

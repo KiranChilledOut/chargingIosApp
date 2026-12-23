@@ -81,6 +81,8 @@ public actor MemoryStore {
     /// Facts kept. Beyond this the oldest go: a prompt cannot carry hundreds,
     /// and stale facts are worse than absent ones.
     private let limit: Int
+    /// The file as this actor last read or left it.
+    private var known: FileMark?
 
     public init(fileURL: URL, limit: Int = 120, fileManager: FileManager = .default) {
         self.fileURL = fileURL
@@ -113,6 +115,14 @@ public actor MemoryStore {
             facts[fact.key] = fact
         }
         prune()
+        known = FileMark(of: fileURL, fileManager)
+    }
+
+    /// Reads the file if it is not as this actor left it: the share-sheet
+    /// extension writes to it too. See `TranslationCache.refresh`.
+    public func refresh() throws {
+        guard FileMark(of: fileURL, fileManager) != known else { return }
+        try load()
     }
 
     // MARK: - Recording
@@ -125,6 +135,7 @@ public actor MemoryStore {
     public func record(_ incoming: [MemoryFact]) throws -> [MemoryFact] {
         let storable = incoming.filter(\.isStorable)
         guard !storable.isEmpty else { return [] }
+        try refresh()
 
         var kept: [MemoryFact] = []
         for fact in storable {
@@ -143,6 +154,7 @@ public actor MemoryStore {
 
     public func forget(key: String) throws {
         let normalized = MemoryFact.normalizeKey(key)
+        try refresh()
         guard facts.removeValue(forKey: normalized) != nil else { return }
         try rewrite()
     }
@@ -232,14 +244,15 @@ public actor MemoryStore {
             withIntermediateDirectories: true
         )
 
+        defer { known = FileMark(of: fileURL, fileManager) }
         guard fileManager.fileExists(atPath: fileURL.path) else {
             try payload.write(to: fileURL, options: .atomic)
             return
         }
         let handle = try FileHandle(forWritingTo: fileURL)
-        defer { try? handle.close() }
         try handle.seekToEnd()
         try handle.write(contentsOf: payload)
+        try handle.close()
     }
 
     /// Rewrites the file from memory, for the paths that remove rather than add.
@@ -257,5 +270,6 @@ public actor MemoryStore {
         // Atomic rather than replaceItemAt, which is unreliable on
         // corelibs-foundation.
         try payload.write(to: fileURL, options: .atomic)
+        known = FileMark(of: fileURL, fileManager)
     }
 }

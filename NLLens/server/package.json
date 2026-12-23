@@ -1,0 +1,13 @@
+{
+  "name": "nllens-relay",
+  "private": true,
+  "type": "module",
+  "description": "Holds NL Lens's API keys, answers only genuine copies of the app, and caps what a day can cost.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "node dev.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}
