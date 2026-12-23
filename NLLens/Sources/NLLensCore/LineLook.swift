@@ -113,9 +113,9 @@ public struct LineLook: Codable, Hashable, Sendable {
     /// something in it, such as the side of a button.
     public var openLeft: Bool
     public var openRight: Bool
-    /// Whether the recogniser read an icon as part of the line: a tick box in
-    /// front of the words, an arrow behind them. It is not in the edges above,
-    /// so that it stays on the screen.
+    /// Whether the first or last word is really an icon: a tick box read as
+    /// "V", an arrow as ">". It is not within the edges above, read or not, so
+    /// that it stays on the screen.
     public var iconBefore: Bool
     public var iconAfter: Bool
 
@@ -293,7 +293,7 @@ struct Reach {
             switch character {
             case "g", "j", "p", "q", "y": down = max(down, 0.21)
             case "(", ")", "[", "]", "{", "}", "|", "Q": down = max(down, 0.16)
-            case ",", ";": down = max(down, 0.13)
+            case ",", ";": down = max(down, 0.155)
             default: break
             }
         }
@@ -307,6 +307,11 @@ struct Reach {
         let parts = String(written).decomposedStringWithCanonicalMapping.unicodeScalars
         guard parts.count > 1, let first = parts.first else { return (written, false) }
         return (Character(first), true)
+    }
+
+    /// About how long a word is, as a share of the letter size.
+    static func length(of word: Substring) -> Double {
+        word.reduce(0) { $0 + ("iljtfr1.,:;'!|()[]-".contains($1) ? 0.32 : "mwMW@%".contains($1) ? 0.86 : $1.isUppercase ? 0.68 : 0.56) }
     }
 
     /// The white in front of a letter: most before an upright stroke, less
@@ -362,7 +367,7 @@ private struct Measuring {
             }
         }
         let words = withoutIcons(coverage, x, y)
-        if words.before || words.after, let own = self.ink(on: paper, words.columns, y), own.distance(to: ink) > 24 {
+        if words.columns != x, let own = self.ink(on: paper, words.columns, y), own.distance(to: ink) > 24 {
             // There was more of the icon than of the letters.
             ink = own
             coverage = Coverage(self, paper, ink)
@@ -377,9 +382,7 @@ private struct Measuring {
         let left = room(coverage, from: columns.lowerBound - 2, by: -1, rows)
         let right = room(coverage, from: columns.upperBound + 1, by: 1, rows)
         let drop = slope * (Double(columns.lowerBound) - box.midX)
-        // An icon may have been read as a letter, or not at all.
-        let spoken = text.split(separator: " ")
-        let first = words.before && spoken.count > 1 && spoken[0].count == 1 ? spoken[1].first : text.first
+        let first = words.before ? text.split(separator: " ").dropFirst().first?.first : text.first
 
         return LineLook(
             left: Double(columns.lowerBound), right: Double(columns.upperBound),
@@ -754,6 +757,9 @@ private struct Measuring {
             return sum
         }
 
+        /// Whether a pixel is something, but not ink.
+        func isOther(_ x: Int, _ y: Int) -> Bool { strange[y * width + x] && share[y * width + x] == 0 }
+
         /// How many pixels in part of a column are not background.
         func strangers(inColumn x: Int, _ rows: Range<Int>) -> Int {
             strange.withUnsafeBufferPointer { strange in
@@ -770,65 +776,111 @@ private struct Measuring {
 
     // MARK: Icons
 
-    /// The box without an icon at either end.
+    /// The box without an icon at either end, and whether that icon was read as
+    /// one of the words: a tick box as "V", an arrow as ">".
     ///
-    /// Either it is no letter by the look of it, or it was read as a single
-    /// character and stands further off than words do from each other. "U" is a
-    /// word too.
+    /// There are two ways to tell. It is no letter by the look of it. Or it
+    /// stands further off than the words do from each other, and is not one of
+    /// them: a check mark is as thin as a letter, and without the cross in front
+    /// of it, "cover abroad" says the opposite.
     private func withoutIcons(
         _ coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>
     ) -> (columns: Range<Int>, before: Bool, after: Bool) {
-        let size = Double(y.count) * 0.85
-        // An icon may well have a colour of its own.
-        let isInk = x.map { coverage.inColumn($0, y) >= 0.6 || coverage.strangers(inColumn: $0, y) > 2 }
-        let spoken = text.split(separator: " ")
-
-        /// Where the words begin, seen from one end, if an icon comes first.
-        func start(_ order: [Int], word: Substring?) -> Int? {
-            let places = order.indices.filter { isInk[order[$0]] }
-            guard let outer = places.first else { return nil }
-            var from = outer, last = outer
-            var words: Int?
-            for place in places.dropFirst() {
-                let gap = Double(place - last - 1)
-                if gap > 0.3 * size {
-                    let ends = [order[from], order[last]].sorted()
-                    let columns = x.lowerBound + ends[0]..<x.lowerBound + ends[1] + 1
-                    let isAlone = spoken.count > 1 && word?.count == 1 && gap > 0.65 * size
-                    // Next to small print, a tick box is large.
-                    guard Double(place - outer) < 4.5 * size, isAlone || looksDrawn(coverage, columns, size: size, y) else { break }
-                    // An empty tick box is two strokes, one after the other:
-                    // its top and bottom are outside the box around the text.
-                    words = order[place]
-                    from = place
-                }
-                last = place
+        // What the line falls into: the words, and whatever else there is. Two
+        // upright strokes in a word are up to 0.16 of the letter size apart, and
+        // words at least 0.28. An icon may well have a colour of its own.
+        var pieces: [Range<Int>] = []
+        for column in x where coverage.inColumn(column, y) >= 0.6 || coverage.strangers(inColumn: column, y) > 1 {
+            if let last = pieces.last, Double(column - last.upperBound) <= 0.21 * Double(y.count) {
+                pieces[pieces.count - 1] = last.lowerBound..<column + 1
+            } else {
+                pieces.append(column..<column + 1)
             }
-            return words
         }
-        let left = start(Array(isInk.indices), word: spoken.first)
-        let right = start(isInk.indices.reversed(), word: spoken.last)
-        let from = x.lowerBound + (left ?? 0), to = x.lowerBound + (right ?? isInk.count - 1) + 1
+        let spoken = text.split(separator: " ")
+        guard pieces.count > 1, let widest = pieces.max(by: { $0.count < $1.count }),
+              let longest = spoken.max(by: { Reach.length(of: $0) < Reach.length(of: $1) }) else { return (x, false, false) }
+
+        // The letter size. An icon stands little further off than words do from
+        // each other, so the height of the box is too rough a measure. It only
+        // limits what comes out if the widest piece is the icon itself.
+        let reach = Reach(of: String(longest))
+        let letters = rows(of: coverage, widest, y, isDotted: reach.isDotted)?.letters.count ?? y.count
+        let size = min(Double(letters) / (reach.up + reach.down), 1.15 * Double(y.count))
+
+        /// How little these pieces are like these words, going by their length.
+        /// There may be one too many, for an icon at the other end.
+        func mismatch(_ pieces: [Range<Int>], _ words: [Substring]) -> Double {
+            let pairs = Array(zip(pieces, words).prefix(3))
+            let off = pairs.reduce(0) { $0 + abs(log(Double($1.0.count) / (size * Reach.length(of: $1.1)))) }
+            return off / Double(max(pairs.count, 1)) + 0.4 * Double(max(words.count - pieces.count, 0))
+        }
+
+        /// How many of the first pieces are an icon, and whether it was read.
+        func icon(_ pieces: [Range<Int>], _ words: [Substring], _ inPicture: (Range<Int>) -> Range<Int>) -> (count: Int, isRead: Bool) {
+            guard let word = words.first else { return (0, false) }
+            // "V", ">", "2." or "a)", which an icon may have been read as, and
+            // which are the same in English. "€" is not, nor "U", for you.
+            let isWord = ["€", "$", "£", "U", "u"].contains(word)
+            let letters = word.filter(\.isLetter).count
+            let isMarker = !isWord && word.count < 4 && (letters == 0 || letters == 1 && !word.contains(where: \.isNumber))
+            func isRead(_ count: Int) -> Bool {
+                let rest = Array(pieces[count...])
+                return mismatch([pieces[0].lowerBound..<pieces[count - 1].upperBound] + rest, words) <= mismatch(rest, words)
+            }
+
+            let gaps = zip(pieces, pieces.dropFirst()).map { $1.lowerBound - $0.upperBound }
+            let between = gaps.dropFirst().dropLast().sorted()
+            let usual = between.isEmpty ? 0 : Double(between[between.count / 2])
+            var count = 0
+            for (last, gap) in gaps.enumerated() {
+                let shape = pieces[count].lowerBound..<pieces[last].upperBound, next = pieces[last + 1].lowerBound
+                // Next to small print, a tick box is large.
+                guard Double(next - pieces[0].lowerBound) < 4 * size, !(isWord && isRead(last + 1)) else { break }
+                let isApart = last == count && Double(shape.count) < 3 * size && Double(gap) > max(0.5 * size, 1.5 * usual)
+                    && (isMarker || !isRead(last + 1))
+                guard isApart || looksDrawn(coverage, inPicture(shape), size: size, y) else { break }
+                // An empty tick box is two strokes, one after the other: its top
+                // and bottom are outside the box around the text.
+                count = last + 1
+            }
+            return count > 0 ? (count, isMarker && isRead(count)) : (0, false)
+        }
+
+        // The other end is the same thing in a mirror.
+        func mirrored(_ columns: Range<Int>) -> Range<Int> {
+            x.lowerBound + x.upperBound - columns.upperBound..<x.lowerBound + x.upperBound - columns.lowerBound
+        }
+        let left = icon(pieces, spoken) { $0 }
+        let right = icon(pieces.reversed().map(mirrored), spoken.reversed(), mirrored)
+        guard left.count + right.count < pieces.count else { return (x, false, false) }
+        let from = left.count > 0 ? pieces[left.count].lowerBound : x.lowerBound
+        let to = right.count > 0 ? pieces[pieces.count - right.count - 1].upperBound : x.upperBound
         guard to - from >= 4 else { return (x, false, false) }
-        return (from..<to, left != nil, right != nil)
+        return (from..<to, left.isRead, right.isRead)
     }
 
     /// One shape rather than several letters, and taller than letters get: a
     /// tick box, a round button, a pictogram. Or small and nearly solid: a
     /// bullet.
     private func looksDrawn(_ coverage: Coverage, _ columns: Range<Int>, size: Double, _ y: Range<Int>) -> Bool {
-        func ink(_ row: Int) -> Double { coverage.inRow(row, columns) }
+        // In its own colour, if it has none of the ink.
+        let isOther = !y.contains { coverage.inRow($0, columns) >= 1 }
+        func isThere(_ column: Int, _ row: Int) -> Bool { isOther ? coverage.isOther(column, row) : coverage(column, row) > 0.3 }
+        func ink(_ row: Int) -> Double {
+            isOther ? Double(columns.filter { coverage.isOther($0, row) }.count) : coverage.inRow(row, columns)
+        }
         guard var top = y.first(where: { ink($0) >= 1 }), var bottom = y.last(where: { ink($0) >= 1 }) else { return false }
         // It may well stick out of the box around the text.
         while top > 0, ink(top - 1) >= 1 { top -= 1 }
         while bottom < height - 1, ink(bottom + 1) >= 1 { bottom += 1 }
         let rows = top...bottom
-        guard columns.allSatisfy({ column in rows.contains { coverage(column, $0) > 0.3 } }) else { return false }
+        guard columns.allSatisfy({ column in rows.contains { isThere(column, $0) } }) else { return false }
 
         let wide = Double(columns.count), high = Double(rows.count)
-        if high > 1.35 * size { return true }
-        if high > 1.05 * size, wide > 0.75 * high, wide < 1.35 * high { return true }
-        return min(wide, high) > 0.25 * size && rows.reduce(0.0) { $0 + ink($1) } > 0.75 * wide * high
+        if high > 1.2 * size { return true }
+        if high > size, wide > 0.75 * high, wide < 1.35 * high { return true }
+        return min(wide, high) > 0.22 * size && rows.reduce(0.0) { $0 + ink($1) } > 0.75 * wide * high
     }
 
     // MARK: Letters

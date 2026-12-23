@@ -85,6 +85,15 @@ struct TestPicture {
         for y in y { for x in x { self[x, y] = colour } }
     }
 
+    /// A line as thick as a pen makes it.
+    mutating func draw(_ from: (Int, Int), _ to: (Int, Int), _ colour: RGB) {
+        let steps = max(abs(to.0 - from.0), abs(to.1 - from.1))
+        for step in 0...steps {
+            let x = from.0 + (to.0 - from.0) * step / steps, y = from.1 + (to.1 - from.1) * step / steps
+            fill(x - 2..<x + 3, y - 2..<y + 3, colour)
+        }
+    }
+
     mutating func paint(_ patch: OverlayLayout.Patch) {
         guard let (left, top, pixels) = patch.painted() else { return }
         for y in 0..<pixels.height {
@@ -284,15 +293,15 @@ final class LineLookTests: XCTestCase {
         // At night, red has nothing in common with blue: seen from one, the
         // other is not there at all.
         let night = RGB(red: 28, green: 28, blue: 30), red = RGB(red: 255, green: 69, blue: 58), blue = RGB(red: 10, green: 132, blue: 255)
-        for (name, ground, icon, ink, letter) in [
-            ("small", RGB.white, green, dark, "V"), ("small", night, red, blue, "V"),
-            ("small", .white, green, dark, ""), ("dotted", .white, green, grey, "V"),
+        for (name, ground, icon, ink, letter, gap) in [
+            ("small", RGB.white, green, dark, "V", 30), ("small", night, red, blue, "V", 30), ("small", night, red, blue, "V", 14),
+            ("small", .white, green, dark, "", 30), ("dotted", .white, green, grey, "V", 30),
         ] {
             let letters = Letters.all[name]!
             for isBefore in [true, false] {
                 var picture = TestPicture(ground)
                 let left = isBefore ? 180 : 60, end = left + letters.width
-                let place = isBefore ? 70..<150 : end + 30..<end + 110
+                let place = isBefore ? left - gap - 80..<left - gap : end + gap..<end + gap + 80
                 picture.fill(place, 60..<140, icon)
                 picture.write(letters, left: left, baseline: 112, ink: ink)
                 var box = TestPicture.box(letters, left: left, baseline: 112)
@@ -300,11 +309,13 @@ final class LineLookTests: XCTestCase {
                 let text = isBefore ? letter + " " + letters.text : letters.text + " " + letter
                 let look = picture.look(box, text.trimmingCharacters(in: .whitespaces))
 
-                XCTAssertEqual(look.ink, ink)
-                XCTAssertEqual([look.iconBefore, look.iconAfter], [isBefore, !isBefore])
-                XCTAssertEqual(look.left, Double(left), accuracy: 1)
-                XCTAssertEqual(look.right, Double(end), accuracy: 1)
-                XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06)
+                let what = "'\(text)' in \(ink)"
+
+                XCTAssertEqual(look.ink, ink, what)
+                XCTAssertEqual([look.iconBefore, look.iconAfter], [isBefore && letter != "", !isBefore && letter != ""], what)
+                XCTAssertEqual(look.left, Double(left), accuracy: 1, what)
+                XCTAssertEqual(look.right, Double(end), accuracy: 1, what)
+                XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, what)
             }
         }
     }
@@ -364,6 +375,96 @@ final class LineLookTests: XCTestCase {
             XCTAssertEqual(look.fontSize / letters.size, 1.03, accuracy: 0.06, "the tick box is taller than the text")
             XCTAssertFalse(look.openLeft)
         }
+    }
+
+    /// As thin as a letter and no taller. Painted over, "not included" becomes
+    /// the same as "included".
+    func testACheckMarkOrACrossStaysWhetherItWasReadOrNot() {
+        let letters = Letters.all["label"]!
+        for isCheck in [true, false] {
+            for letter in ["V ", "x ", ""] {
+                var picture = TestPicture()
+                if isCheck {
+                    picture.draw((64, 96), (74, 106), green)
+                    picture.draw((74, 106), (92, 82), green)
+                } else {
+                    picture.draw((66, 82), (90, 106), grey)
+                    picture.draw((90, 82), (66, 106), grey)
+                }
+                picture.write(letters, left: 124, baseline: 110)
+                var box = TestPicture.box(letters, left: 124, baseline: 110)
+                box.left = 60
+                let look = picture.look(box, letter + letters.text)
+                XCTAssertEqual(look.left, 124, accuracy: 1, letter)
+                XCTAssertEqual(look.iconBefore, letter != "")
+                XCTAssertEqual(look.ink, .black)
+            }
+        }
+    }
+
+    /// "Stap 8" with an icon behind it. That was not read, so the 8 is a word
+    /// like any other, and has to be in the English.
+    func testANumberIsNotTakenForTheIconBesideIt() {
+        let letters = Letters.all["step"]!
+        var picture = TestPicture()
+        picture.write(letters, left: 40, baseline: 110)
+        picture.fill(230..<290, 64..<124, green)
+        var box = TestPicture.box(letters, left: 40, baseline: 110)
+        box.right = 292
+        let look = picture.look(box, letters.text)
+        XCTAssertEqual(look.right, Double(40 + letters.width), accuracy: 1)
+        XCTAssertFalse(look.iconAfter)
+    }
+
+    /// Wider than the word itself, so it cannot say how large the letters are:
+    /// a solid one, and a bank card with its stripe.
+    func testAWideIconBesideAShortWord() {
+        let letters = Letters.all["short"]!
+        for isCard in [false, true] {
+            var picture = TestPicture()
+            picture.fill(50..<150, 60..<132, green)
+            if isCard {
+                picture.fill(54..<146, 64..<88, .white)
+                picture.fill(54..<146, 94..<128, .white)
+            }
+            picture.write(letters, left: 176, baseline: 110)
+            var box = TestPicture.box(letters, left: 176, baseline: 110)
+            box.left = 50
+            let look = picture.look(box, letters.text)
+            XCTAssertEqual(look.left, 176, accuracy: 1, "\(isCard)")
+            XCTAssertEqual(look.ink, .black, "\(isCard)")
+        }
+    }
+
+    /// "Op:", a wide gap, and when. It is no icon, or it would stay in Dutch.
+    func testAShortWordFarFromTheRestIsStillAWord() {
+        let short = Letters.all["short"]!, letters = Letters.all["accent"]!
+        var picture = TestPicture()
+        picture.write(short, left: 40, baseline: 110)
+        picture.write(letters, left: 40 + short.width + 60, baseline: 110)
+        var box = TestPicture.box(letters, left: 40 + short.width + 60, baseline: 110)
+        box.left = 38
+        let look = picture.look(box, short.text + " " + letters.text)
+        XCTAssertEqual(look.left, 40, accuracy: 1)
+        XCTAssertFalse(look.iconBefore)
+    }
+
+    /// In a letter with straight margins on both sides, every word stands far
+    /// from the next.
+    func testNothingIsAnIconWhereAllGapsAreWide() {
+        let short = Letters.all["short"]!, letters = Letters.all["accent"]!
+        var picture = TestPicture()
+        var left = 40
+        for word in [short, letters, letters] {
+            picture.write(word, left: left, baseline: 110)
+            left += word.width + 40
+        }
+        var box = TestPicture.box(letters, left: 40, baseline: 110)
+        box.right = Double(left - 38)
+        let look = picture.look(box, "1a. " + letters.text + " " + letters.text)
+        XCTAssertEqual(look.left, 40, accuracy: 1)
+        let marked = picture.look(box, "1). " + letters.text + " " + letters.text)
+        XCTAssertEqual(marked.left, 40, accuracy: 1)
     }
 
     func testAnArrowBehindTheTextIsNotPartOfIt() {

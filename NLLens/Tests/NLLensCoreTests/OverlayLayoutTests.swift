@@ -156,7 +156,6 @@ final class OverlayLayoutTests: XCTestCase {
         }
         XCTAssertEqual(english("V Yes, extend", from: "V Ja, verleng"), "Yes, extend")
         XCTAssertEqual(english("Yes, extend", from: "V Ja, verleng"), "Yes, extend", "the model may have dropped it already")
-        XCTAssertEqual(english("Online ordering", from: "Online bestellen"), "Online ordering", "an icon beside it, but not in what was read")
     }
 
     func testATiltedLineIsFollowed() {

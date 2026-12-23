@@ -267,16 +267,12 @@ public enum OverlayLayout {
         private var slope: Double { block.lines.map(\.slope).reduce(0, +) / Double(block.lines.count) }
 
         /// Without the character that stood for an icon, if the translation
-        /// kept it: the icon itself is still there. Never a whole word. An icon
-        /// is not always read, and "Online betalen" starts with the same word
-        /// in English.
+        /// kept it: the icon itself is still there.
         private static func words(of block: Block) -> [String] {
             var words = block.english.split(whereSeparator: \.isWhitespace).map(String.init)
             let dutch = block.source.split(whereSeparator: \.isWhitespace).map(String.init)
-            if block.lines[0].iconBefore, words.count > 1, words[0].count == 1, words.first == dutch.first { words.removeFirst() }
-            if block.lines[block.lines.count - 1].iconAfter, words.count > 1, words[words.count - 1].count == 1, words.last == dutch.last {
-                words.removeLast()
-            }
+            if block.lines[0].iconBefore, words.count > 1, words.first == dutch.first { words.removeFirst() }
+            if block.lines[block.lines.count - 1].iconAfter, words.count > 1, words.last == dutch.last { words.removeLast() }
 
             // "€" at the end of one line and the amount on the next is read as
             // nothing followed by a number.

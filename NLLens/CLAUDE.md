@@ -299,13 +299,17 @@ Everything starts from the letters in the picture:
 - **Only lines set in the same style are joined** (`LineLook.isAlike` in
   `BlockGrouping`). A list row's title and its grey subtitle stand as close as
   two lines of a sentence; joined, they were translated and drawn as one.
-- **An icon read as a letter stays on the screen.** A tick box came back as "V"
+- **An icon beside the words stays on the screen.** A tick box came back as "V"
   and the box around the line had it in it, so it was painted over. That box
-  extended the contract by a year. `withoutIcons` is the guard, and
-  `OverlayTests` compares its pixels. Nor may the text take on its colour: in
-  green, the first line of that sentence no longer matched the second. It only
-  happened in the extension, because the recogniser is not the same in every
-  process, so the simulator reads the screen back in both.
+  extended the contract by a year. `withoutIcons` is the guard: an icon looks
+  like no letter, or stands apart and is none of the words that were read (a
+  check mark is as thin as a letter). `OverlayTests` compares its pixels.
+  - It is not always read. "Stap 8" with an icon behind it has its 8 in the
+    text, and there it has to stay: only a word that *is* the icon is dropped.
+  - The text must not take on its colour. In green, the first line of that
+    sentence no longer matched the second, which stayed in Dutch. That happened
+    only in the extension, because the recogniser is not the same in every
+    process, so the simulator reads the screen back in both.
 - **Never cut anything off.** `OverlayLayout` takes the free room first, then
   more lines, then a smaller size, and past half size it lets the text stick
   out. `testNothingIsEverCutOff` tries a thousand ways.
