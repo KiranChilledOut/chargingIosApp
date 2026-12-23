@@ -184,6 +184,8 @@ public enum BlockGrouping {
     /// bullet, a number. In a list the items can be as close as the lines of a
     /// sentence, but each of them begins with one.
     static func beginsItem(_ block: TextBlock, among all: [TextBlock]) -> Bool {
+        // Read along with the text: "1.", "b)", "•" or "-".
+        if block.text.range(of: #"^([•·▪◦‣*–—-]|\(?([0-9]{1,2}|[A-Za-z])[.)])\s"#, options: .regularExpression) != nil { return true }
         guard let line = block.look else { return false }
         return line.isMarked || all.contains { other in
             guard other.id != block.id, other.text.count <= 3, let mark = other.look else { return false }

@@ -21,6 +21,13 @@ final class BlockGroupingTests: XCTestCase {
         XCTAssertEqual(BlockGrouping.group(items + marks).count, 4)
         XCTAssertEqual(BlockGrouping.group([items[0], line(1, "Gratis retourneren", left: 120, baseline: 580, isMarked: true)]).count, 2)
 
+        for (one, two) in [("1. Log in", "2. Controleer uw gegevens"), ("• Paspoort", "• Loonstrook"), ("a) ja", "b) nee"), ("- Huur", "- Zorg")] {
+            XCTAssertEqual(BlockGrouping.group([line(0, one, left: 120, baseline: 500), line(1, two, left: 120, baseline: 562)]).count, 2, one)
+        }
+        for next in ["1 februari 2027.", "2027. Dat is", "€ 12,50 per maand", "u heeft"] {
+            XCTAssertEqual(BlockGrouping.group([line(0, "Vanaf", left: 120, baseline: 500), line(1, next, left: 120, baseline: 562)]).count, 1, next)
+        }
+
         // The second line of an item has none.
         let long = [items[0], marks[0], line(1, "en morgen in huis", left: 120, baseline: 580)]
         XCTAssertEqual(BlockGrouping.group(long).map(\.text), ["✓", "Vóór 23.59 uur besteld en morgen in huis"])

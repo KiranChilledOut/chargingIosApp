@@ -463,6 +463,25 @@ final class LineLookTests: XCTestCase {
         XCTAssertNil(look.underline)
     }
 
+    /// The recogniser says nothing about a bullet. It is still there to be seen,
+    /// in front of the first line of an item and not the second.
+    func testABulletOrANumberMarksTheLineItStandsBefore() {
+        let letters = Letters.all["label"]!, number = Letters.all["short"]!
+        func isMarked(_ prepare: (inout TestPicture) -> Void) -> Bool {
+            var picture = TestPicture(height: 260)
+            prepare(&picture)
+            picture.write(letters, left: 150, baseline: 130)
+            return picture.look(TestPicture.box(letters, left: 150, baseline: 130), letters.text).isMarked
+        }
+        XCTAssertFalse(isMarked { _ in })
+        XCTAssertTrue(isMarked { $0.fill(108..<120, 108..<120, .black) }, "a bullet")
+        XCTAssertTrue(isMarked { $0.write(number, left: 58, baseline: 130) }, "a number, or a letter")
+        XCTAssertTrue(isMarked { $0.fill(58..<118, 82..<142, self.green) }, "a tick box")
+        XCTAssertFalse(isMarked { $0.fill(108..<120, 38..<50, .black) }, "that of the line above")
+        XCTAssertFalse(isMarked { $0.fill(100..<106, 0..<260, self.grey) }, "a bar beside all lines")
+        XCTAssertFalse(isMarked { $0.fill(20..<116, 60..<156, self.green) }, "an icon beside this line and the next")
+    }
+
     func testTheSideOfACardIsNoMark() {
         let letters = Letters.all["label"]!
         var picture = TestPicture(dark)
@@ -642,6 +661,48 @@ final class LineLookTests: XCTestCase {
         let onScreen = bare.look(TestPicture.box(letters, left: 300, baseline: 115), letters.text)
         XCTAssertEqual(onScreen.roomLeft, 299, accuracy: 4)
         XCTAssertTrue(onScreen.openLeft && onScreen.openRight)
+    }
+
+    /// A picture can be anything. A flaw in the drawing is a pity; stopping is
+    /// the end of the app, on top of someone else's.
+    func testNonsenseIsSurvived() {
+        let texts = ["", " ", ",", "i", "€ 12,50", "1.", "U", "één", "😀 Hoi", "V Ja, verleng", "||||", "Uw termijnbedrag gaat omhoog", "漢字", "•"]
+        var dice = Grain()
+        func any(_ from: Double, _ to: Double) -> Double { Double.random(in: from...to, using: &dice) }
+        for round in 0..<220 {
+            let one = RGB(red: any(0, 255), green: any(0, 255), blue: any(0, 255)), other = RGB(red: any(0, 255), green: any(0, 255), blue: any(0, 255))
+            let step = any(1, 20), width = Int(any(1, 160)), height = Int(any(1, 90))
+            let picture = TestPicture(width: width, height: height) { x, y in
+                switch round % 5 {
+                case 0: return one
+                case 1: return any(0, 20) < step ? one : other
+                case 2: return Int(x / step) % 2 == 0 ? one : other
+                case 3: return Int(y / step) % 2 == 0 ? one : other
+                default: return Int(x / step + y / step) % 3 == 0 ? one : other
+                }
+            }
+            var boxes = (0..<4).map { _ -> LineLook.Box in
+                let left = any(-40, Double(width) + 40), top = any(-40, Double(height) + 40)
+                return .init(left: left, top: top, right: left + any(-5, 200), bottom: top + any(-5, 80), slope: any(-0.35, 0.35))
+            }
+            LineLook.Box.compare(&boxes)
+            let lines = boxes.compactMap { box -> (LineLook, String)? in
+                guard !box.rows(width: width, height: height).isEmpty else { return nil }
+                let text = texts[Int(any(0, Double(texts.count) - 0.01))]
+                return (picture.look(box, text), text)
+            }
+            var looks = lines.map(\.0)
+            LineLook.focus(&looks)
+            for look in looks { XCTAssertTrue(look.fontSize > 0 && look.fontSize < 400 && look.baseline.isFinite && look.stroke.isFinite) }
+
+            let blocks = zip(looks, lines).enumerated().map { id, line in
+                TextBlock(id: id, text: line.1.1, box: line.0.box(width: Double(width), height: Double(height)), look: line.0)
+            }
+            let runs = OverlayLayout.plan(BlockGrouping.group(blocks).map {
+                .init(id: $0.id, source: $0.text, english: "Your monthly payment", lines: $0.lines.compactMap(\.look))
+            }, width: Double(width)) { text, size, _ in Double(text.count) * size / 2 }
+            for patch in runs.flatMap(\.patches) { _ = patch.painted() }
+        }
     }
 
     /// Nothing there, a box half off the picture, a box of nothing: something

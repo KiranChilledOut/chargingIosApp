@@ -122,8 +122,9 @@ public struct LineLook: Codable, Hashable, Sendable {
     /// that it stays on the screen.
     public var iconBefore: Bool
     public var iconAfter: Bool
-    /// Whether the recogniser had an icon in front of the words in its box, read
-    /// or not. In a list, that is where the next item begins.
+    /// Whether there is something small in front of this line and no other: a
+    /// bullet, a number, a check mark. In a list, that is where the next item
+    /// begins. The recogniser may have read it, had it in its box, or missed it.
     public var isMarked: Bool
 
     public struct Underline: Codable, Hashable, Sendable {
@@ -324,7 +325,7 @@ extension LineLook {
     /// in.
     static func guess(box: Box, text: String, ground: Ground) -> LineLook {
         let reach = Reach(of: text)
-        let size = box.height / (reach.up + reach.down + 0.12)
+        let size = max(box.height, 1) / (reach.up + reach.down + 0.12)
         let drop = box.page * (box.left - box.midX)
         return LineLook(
             left: box.left, right: box.right, top: box.top + drop, bottom: box.bottom + drop,
@@ -456,8 +457,8 @@ private struct Measuring {
         let isSoft = strokes.softness > 3
         if isSoft {
             // Blur has made the letters longer at both ends.
-            let added = 0.8 * blur(of: coverage, size: size, baseline: baseline, columns)
-            size = max(Double(rows.count) - 2 * added, 0.6 * Double(rows.count)) / (reach.up + reach.down)
+            let added = min(0.8 * blur(of: coverage, size: size, baseline: baseline, columns), 0.2 * Double(rows.count))
+            size = (Double(rows.count) - 2 * added) / (reach.up + reach.down)
             baseline = Double(rows.lowerBound) + added + reach.up * size
         }
         if reach.isOnlyCommas {
@@ -480,7 +481,9 @@ private struct Measuring {
             stroke: strokes.width / size, ink: ink, ground: paper.ground,
             underline: found.rule.map { .init(below: Double($0.lowerBound) - baseline, thickness: Double($0.count)) },
             roomLeft: Double(left.columns), roomRight: Double(right.columns), openLeft: left.isOpen, openRight: right.isOpen,
-            iconBefore: words.before, iconAfter: words.after, isMarked: words.isMarked
+            iconBefore: words.before, iconAfter: words.after,
+            isMarked: words.isMarked || !left.isOpen && Double(left.columns) < 1.6 * size
+                && isMark(coverage, endingAt: columns.lowerBound - 1 - clear - left.columns, size: size, baseline: baseline)
         )
         if isSoft {
             let paper = paper.ground.at(look.midX, look.baseline(at: look.midX))
@@ -856,6 +859,9 @@ private struct Measuring {
             return sum
         }
 
+        /// Whether there is anything in part of a row that is not background.
+        func hasStrangers(inRow y: Int, _ columns: ClosedRange<Int>) -> Bool { columns.contains { strange[y * width + $0] } }
+
         /// Whether a pixel is something, but not ink.
         func isOther(_ x: Int, _ y: Int) -> Bool { strange[y * width + x] && share[y * width + x] == 0 }
 
@@ -1142,18 +1148,37 @@ private struct Measuring {
     /// what there is in the rows of the small letters. Between two rows, if need
     /// be.
     private func fall(below share: Double, of coverage: Coverage, size: Double, baseline: Double, _ columns: Range<Int>) -> Double {
-        let from = max(0, Int(baseline - 0.4 * size)), foot = min(height - 1, max(from, Int(baseline - 0.12 * size)))
+        let from = min(clamp(baseline - 0.4 * size, height), height - 1), foot = min(max(from, clamp(baseline - 0.12 * size, height)), height - 1)
         let full = (from...foot).reduce(0) { $0 + coverage.inRow($1, columns) } / Double(foot - from + 1)
         var last = coverage.inRow(foot, columns)
         for row in foot + 1..<max(foot + 2, min(height, Int(baseline + 0.3 * size))) where row < height {
             let ink = coverage.inRow(row, columns)
-            if ink < share * full { return Double(row) + 1 - (share * full - ink) / max(last - ink, 1e-6) }
+            if ink < share * full {
+                let past = last > ink ? (share * full - ink) / (last - ink) : 1
+                return Double(row) + 1 - min(max(past, 0), 1)
+            }
             last = ink
         }
         return baseline
     }
 
     // MARK: Room
+
+    /// Whether what stands to the left, up to this column, is there for this
+    /// line alone. A bullet ends above and below it. The side of a card goes on,
+    /// and so does an icon beside two lines.
+    private func isMark(_ coverage: Coverage, endingAt right: Int, size: Double, baseline: Double) -> Bool {
+        let top = clamp(baseline - 1.25 * size, height), band = top..<max(top, clamp(baseline + 0.5 * size, height))
+        guard right > 1, band.count > 2 else { return false }
+        // "1." is two shapes, and "10." three.
+        var left = right, column = right - 1
+        while column >= 0, Double(left - column) < 0.3 * size, Double(right - left) < 2.2 * size {
+            if coverage.strangers(inColumn: column, band) > 1 { left = column }
+            column -= 1
+        }
+        guard left > 1, Double(right - left) < 2.2 * size else { return false }
+        return !coverage.hasStrangers(inRow: band.lowerBound, left...right) && !coverage.hasStrangers(inRow: band.upperBound - 1, left...right)
+    }
 
     /// How many columns the background goes on for, and whether that is all the
     /// way to the edge of the picture.
