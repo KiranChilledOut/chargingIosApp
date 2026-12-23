@@ -14,6 +14,7 @@
 		12CE6E4EEEC9663C14DE8741 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A33C5FA3744965DE2FA0DD6F /* Assets.xcassets */; };
 		18E70CF8779B73811E8746CD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D96D639945DF1588263DE764 /* Assets.xcassets */; };
 		1B46947836D6993F7C28BEFA /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44CA3F557CFB4CA6B74200E4 /* AppEnvironment.swift */; };
+		1B9AAA8A2986D9963D049ABB /* Headroom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DC6D1DA3D9C6B0D8D808B09 /* Headroom.swift */; };
 		1BF989DC88227BB68EEA193C /* OnDeviceTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43F7F05BD7B4795EAF45EC68 /* OnDeviceTranslation.swift */; };
 		1DEBE80872464FA9B833E165 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFED513EA6383F5BEA5BEE5B /* ReviewView.swift */; };
 		1F99E5660F91E8D1CDBFD7B2 /* TranslateFullScreenIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4EA5A031B2BACB57821B5DA /* TranslateFullScreenIntent.swift */; };
@@ -68,6 +69,7 @@
 		C0581BBE148393746BA20905 /* PhoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E18AA70A842F7E5BCC02AB9 /* PhoneTests.swift */; };
 		C0707904460A196A50E091D5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 796460691AD9E73425176B0F /* PrivacyInfo.xcprivacy */; };
 		C3DF80DF3033B390903A1168 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45798F9CE8E9B1ED378B1FC2 /* Theme.swift */; };
+		C569BDE0A27E7E83C80D5381 /* Headroom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DC6D1DA3D9C6B0D8D808B09 /* Headroom.swift */; };
 		C827D9F40FD5C8394C486CD6 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45798F9CE8E9B1ED378B1FC2 /* Theme.swift */; };
 		C97C4058A9B0640FA2B90791 /* ReadingModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40B3F3D114760606A872BE01 /* ReadingModeView.swift */; };
 		D23C1F5F15F1917A99B80972 /* NLLensCore in Frameworks */ = {isa = PBXBuildFile; productRef = A3396EE66428397FE87830CD /* NLLensCore */; };
@@ -157,6 +159,7 @@
 		90EB814F3736DAFCB3C19E04 /* OverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayRenderer.swift; sourceTree = "<group>"; };
 		969EE8318E592A287AA885DB /* SetupGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupGuideView.swift; sourceTree = "<group>"; };
 		9C2763F41834E1C650329915 /* IncomingImageCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncomingImageCoordinator.swift; sourceTree = "<group>"; };
+		9DC6D1DA3D9C6B0D8D808B09 /* Headroom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Headroom.swift; sourceTree = "<group>"; };
 		9DF1C106996E9CFDB3AFB0E9 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		A33C5FA3744965DE2FA0DD6F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A9CA6B218263052074F4F418 /* NLLensUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NLLensUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -357,6 +360,7 @@
 				44CA3F557CFB4CA6B74200E4 /* AppEnvironment.swift */,
 				CE179474C2A3ABF9D1A57F41 /* ArchiveStore.swift */,
 				B2CB890332D99268A1546758 /* ChatSession.swift */,
+				9DC6D1DA3D9C6B0D8D808B09 /* Headroom.swift */,
 				9C2763F41834E1C650329915 /* IncomingImageCoordinator.swift */,
 				526F1C979A76C83431A453C8 /* Keychain.swift */,
 				7581248A97E492E07C4D2D36 /* LastResultStore.swift */,
@@ -573,6 +577,7 @@
 				7B645771D8B2776362692ED4 /* Demo.swift in Sources */,
 				07E61884420C859EC8EA3A15 /* ExplanationView.swift in Sources */,
 				6A93E9BBF12836284986DA0E /* GlossaryView.swift in Sources */,
+				1B9AAA8A2986D9963D049ABB /* Headroom.swift in Sources */,
 				24AB9602CC5D1B0770D37604 /* HistoryView.swift in Sources */,
 				6E8C42593113AF36CCE17E42 /* IncomingImageCoordinator.swift in Sources */,
 				E427A532EB21CEF7BBACDFA8 /* Keychain.swift in Sources */,
@@ -618,6 +623,7 @@
 				FCD52148F3449C3E5E3B3AA1 /* CorrectionSheet.swift in Sources */,
 				31AB000ABDA4F9C5695D3D90 /* Demo.swift in Sources */,
 				AD48E261D59EE702DD86E0A3 /* ExplanationView.swift in Sources */,
+				C569BDE0A27E7E83C80D5381 /* Headroom.swift in Sources */,
 				5CD601116B4B1BE8E939735D /* Keychain.swift in Sources */,
 				6FFDF046BB60FFF45922E3AA /* LastResultStore.swift in Sources */,
 				94422A4A16CFD42B0BBF5A9C /* ModelCatalog.swift in Sources */,

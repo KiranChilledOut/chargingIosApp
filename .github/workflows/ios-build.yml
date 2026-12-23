@@ -2,9 +2,10 @@
 #
 #   core       the logic and the server, on Linux: tests, then the app's code
 #              and the server's code talking to each other
-#   simulator  the app and its share-sheet extension running, with pictures
-#   build      an App Store build, taken apart and checked for keys and for
-#              what Apple requires; then a signed-by-nobody .ipa for SideStore
+#   iphone     the app and its share-sheet extension running in a simulator,
+#              with pictures; an App Store build, taken apart and checked for
+#              keys and for what Apple requires; and a signed-by-nobody .ipa
+#              for SideStore
 #   release    that .ipa put where a phone can download it, from main only and
 #              only when all of the above passed
 #
@@ -49,22 +50,22 @@ jobs:
       - name: The app's code against the server's code
         run: server/e2e/run.sh
 
-  simulator:
+  # One job on purpose: a Mac is hard to get, and GitHub gives up on a job that
+  # has waited a quarter of an hour for a second one. Everything after the
+  # simulator runs even when a test in it failed, so one run shows it all.
+  iphone:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
+      # It starts while the app is being built.
       - name: Start a simulator
-        run: |
-          xcrun simctl boot "iPhone 17 Pro"
-          xcrun simctl bootstatus "iPhone 17 Pro" -b > /dev/null
-          xcrun simctl status_bar "iPhone 17 Pro" override --time 9:41 --batteryState charged \
-            --batteryLevel 100 --cellularBars 4 --wifiBars 3 --operatorName ""
+        run: xcrun simctl boot "iPhone 17 Pro"
 
       # Signed to run here, not unsigned: the shared folder and the shared
       # keychain come from the entitlements in the signature.
-      - name: Build
+      - name: Build for the simulator
         run: |
           set -o pipefail
           xcodebuild -project NLLens.xcodeproj -scheme NLLens \
@@ -73,16 +74,19 @@ jobs:
             | tee build.log | grep -E "error:|BUILD" | sort -u || true
           test -d .build-sim/Build/Products/Debug-iphonesimulator/NLLensUITests-Runner.app
 
-      - name: Test on it
+      - name: Test in the simulator
         run: |
           set -o pipefail
+          xcrun simctl bootstatus "iPhone 17 Pro" -b > /dev/null
+          xcrun simctl status_bar "iPhone 17 Pro" override --time 9:41 --batteryState charged \
+            --batteryLevel 100 --cellularBars 4 --wifiBars 3 --operatorName ""
           xcodebuild -project NLLens.xcodeproj -scheme NLLens \
             -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath .build-sim \
             -resultBundlePath result.xcresult -parallel-testing-enabled NO \
             test-without-building 2>&1 | grep -E "error:|Test Case|Executed|TEST "
 
       - name: Collect the pictures
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p pictures
           xcrun xcresulttool export attachments --path result.xcresult --output-path attachments || true
@@ -94,25 +98,20 @@ jobs:
                   for item in test.get("attachments", []):
                       name = item["suggestedHumanReadableName"].split("_")[0]
                       suffix = pathlib.Path(item["exportedFileName"]).suffix
-                      if suffix in (".png", ".jpg", ".jpeg", ".heic"):
+                      if suffix in (".png", ".jpg", ".jpeg", ".heic", ".json"):
                           shutil.copy(folder / item["exportedFileName"], pathlib.Path("pictures") / f"{name}{suffix}")
           print("\n".join(sorted(p.name for p in pathlib.Path("pictures").iterdir())))
           PY
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: simulator-pictures
           path: NLLens/pictures
           retention-days: 14
 
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
       - name: A build without a server is refused
+        if: ${{ !cancelled() }}
         run: |
           if xcodebuild -project NLLens.xcodeproj -scheme NLLens -configuration Release \
               -sdk iphoneos -derivedDataPath .build-refused CODE_SIGNING_ALLOWED=NO build > refused.log 2>&1; then
@@ -122,6 +121,7 @@ jobs:
 
       # Made-up values, passed the way setup.sh passes yours.
       - name: Build as for the App Store
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           printf '%s\n' 'DEVELOPMENT_TEAM = TEAM123456' 'APP_BUNDLE_ID = com.example.standin' \
@@ -132,6 +132,7 @@ jobs:
           test -f .build-store/Build/Products/Release-iphoneos/NLLens.app/NLLens
 
       - name: Nothing in it that should not be, everything in it that should
+        if: ${{ !cancelled() }}
         run: |
           APP=.build-store/Build/Products/Release-iphoneos/NLLens.app
           python3 Scripts/check-store-build.py "$APP"
@@ -142,6 +143,7 @@ jobs:
       # With the key screens in it: whoever installs this brings their own
       # Nebius key, because the server only answers copies signed by its owner.
       - name: Build for SideStore
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild \
@@ -158,6 +160,7 @@ jobs:
           test -f .build-ci/Build/Products/Release-iphoneos/NLLens.app/NLLens
 
       - name: Wrap as .ipa
+        if: ${{ !cancelled() }}
         run: |
           APP=".build-ci/Build/Products/Release-iphoneos/NLLens.app"
           rm -rf Payload NLLens.ipa
@@ -191,6 +194,7 @@ jobs:
       # real arm64 binary and still install nowhere. Checked here rather than
       # discovered on a phone.
       - name: Verify the .ipa is installable
+        if: ${{ !cancelled() }}
         run: python3 Scripts/verify-ipa.py NLLens.ipa
 
       - uses: actions/upload-artifact@v4
@@ -205,7 +209,7 @@ jobs:
   # is the raw file, one tap from Safari into SideStore.
   release:
     if: github.ref == 'refs/heads/main'
-    needs: [core, simulator, build]
+    needs: [core, iphone]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

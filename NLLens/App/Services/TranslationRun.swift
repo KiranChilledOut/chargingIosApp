@@ -12,20 +12,23 @@ enum TranslationRun {
     /// Shows what it is doing from the first moment. The app has just been
     /// brought forward by a double tap on its back; a blank screen reads as a
     /// tap that did not register, and gets tapped again.
-    static func start(_ images: [UIImage], presenter: OverlayPresenter = .shared) async {
+    static func start(_ images: [UIImage]) async {
+        await start(images.map(IncomingPicture.image))
+    }
+
+    static func start(_ pictures: [IncomingPicture], presenter: OverlayPresenter = .shared) async {
         let environment = AppEnvironment.shared
         guard environment.hasBeenIntroduced else {
             if BuildSettings.isExtension {
                 presenter.fail(environment.obstacle ?? RelayError.openAppFirst.userMessage)
             } else {
                 // The welcome screen is up. It comes back for these.
-                presenter.waiting = images
+                presenter.waiting = pictures
             }
             return
         }
 
-        let run = presenter.begin(total: images.count)
-        let pictures = await Task.detached(priority: .userInitiated) { images.map(Picture.upright) }.value
+        let run = presenter.begin(total: pictures.count)
         guard !pictures.isEmpty else {
             presenter.fail("That picture could not be read.", run: run)
             return
@@ -52,19 +55,19 @@ enum TranslationRun {
     /// Off the main actor: reading text and drawing take a second between
     /// them, and the screen has to stay alive.
     private nonisolated static func translate(
-        _ pictures: [UIImage], onProgress: @escaping @Sendable (Int) -> Void
+        _ pictures: [IncomingPicture], onProgress: @escaping @Sendable (Int) -> Void
     ) async throws -> LastResultStore.Snapshot {
         if pictures.count == 1 {
-            let result = try await ScreenTranslator.translate(image: pictures[0])
+            let result = try await ScreenTranslator.translate(picture: pictures[0])
             return LastResultStore.Snapshot(
                 renderedImage: result.rendered,
-                originalImage: result.original,
+                originalImage: Picture.resting(result.original),
                 pairs: result.outcome.blocks,
                 createdAt: Date(),
                 redactedCount: result.outcome.redactedCount
             )
         }
-        let result = try await ScreenTranslator.translateMany(images: pictures) { done, _ in onProgress(done) }
+        let result = try await ScreenTranslator.translateMany(pictures: pictures) { done, _ in onProgress(done) }
         return LastResultStore.Snapshot(
             renderedImage: result.firstRendered,
             originalImage: result.firstOriginal,

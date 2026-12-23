@@ -24,26 +24,48 @@ public enum ScreenTranslator {
 
     public enum Failure: Error, LocalizedError {
         case undecodableImage
+        case undecodableImages(number: Int)
         case noTextFound
+        case noRoom(after: Int)
 
         public var errorDescription: String? {
             switch self {
             case .undecodableImage:
-                return "That image could not be read."
+                return "That picture could not be read."
+            case .undecodableImages(let number):
+                return "Picture \(number) could not be read. Leave it out and try again."
             case .noTextFound:
                 return "No text was recognised on that screen."
+            case .noRoom(let done):
+                return "That is more than fits here. Share \(done == 1 ? "one picture" : "up to \(done) pictures") at a time, "
+                    + "or share them all to the NL Lens app instead."
             }
         }
     }
 
+    /// Opens a picture and reads it.
+    ///
+    /// The pool matters in the share sheet, where memory is short: what text
+    /// recognition is done with is given back before the next picture.
+    private static func read(
+        _ picture: IncomingPicture, number: Int, of total: Int
+    ) throws -> (image: UIImage, blocks: [TextBlock]) {
+        guard number == 1 || Headroom.fitsAnotherPicture else { throw Failure.noRoom(after: number - 1) }
+        return try autoreleasepool {
+            // Said rather than skipped: nobody can see that a page is missing.
+            guard let image = picture.open(), let pixels = image.cgImage else {
+                throw total == 1 ? Failure.undecodableImage : Failure.undecodableImages(number: number)
+            }
+            return (image, try VisionOCR.recognize(cgImage: pixels))
+        }
+    }
+
     /// Recognizes, translates, renders and records a screenshot.
-    public static func translate(
-        image: UIImage,
+    static func translate(
+        picture: IncomingPicture,
         environment: AppEnvironment = .shared
     ) async throws -> Result {
-        guard let cgImage = image.cgImage else { throw Failure.undecodableImage }
-
-        let blocks = try VisionOCR.recognize(cgImage: cgImage)
+        let (image, blocks) = try read(picture, number: 1, of: 1)
         guard !blocks.isEmpty else { throw Failure.noTextFound }
 
         let pipeline = await environment.pipeline()
@@ -63,12 +85,12 @@ public enum ScreenTranslator {
     /// the overlap between consecutive captures then arrives as cache hits, so
     /// the lines a reader deliberately re-captured to avoid missing cost
     /// nothing the second time.
-    public static func translateMany(
-        images: [UIImage],
+    static func translateMany(
+        pictures: [IncomingPicture],
         environment: AppEnvironment = .shared,
         onProgress: @Sendable (Int, Int) -> Void = { _, _ in }
     ) async throws -> MultiResult {
-        guard !images.isEmpty else { throw Failure.noTextFound }
+        guard !pictures.isEmpty else { throw Failure.noTextFound }
 
         let pipeline = await environment.pipeline()
         var screens: [[TranslatedBlock]] = []
@@ -77,11 +99,10 @@ public enum ScreenTranslator {
         var totalRedacted = 0
         var cacheHits = 0
 
-        for (index, image) in images.enumerated() {
-            onProgress(index, images.count)
+        for (index, picture) in pictures.enumerated() {
+            onProgress(index, pictures.count)
 
-            guard let cgImage = image.cgImage else { continue }
-            let blocks = try VisionOCR.recognize(cgImage: cgImage)
+            let (image, blocks) = try read(picture, number: index + 1, of: pictures.count)
             guard !blocks.isEmpty else { continue }
 
             let outcome = try await pipeline.translate(blocks: blocks)
@@ -90,11 +111,11 @@ public enum ScreenTranslator {
             cacheHits += outcome.cacheHits
 
             if firstRendered == nil {
-                firstRendered = OverlayRenderer.render(image: image, blocks: outcome.blocks)
-                firstOriginal = image
+                firstRendered = Picture.resting(OverlayRenderer.render(image: image, blocks: outcome.blocks))
+                firstOriginal = Picture.resting(image)
             }
         }
-        onProgress(images.count, images.count)
+        onProgress(pictures.count, pictures.count)
 
         guard !screens.isEmpty else { throw Failure.noTextFound }
         let document = ScreenStitching.merge(screens)
@@ -125,32 +146,34 @@ public enum ScreenTranslator {
     /// no sense of tone — but it is free and nothing leaves the phone. Handed
     /// in rather than called from here because Apple only gives one out to a
     /// view on screen.
-    public static func translateOnDevice(
-        images: [UIImage],
+    static func translateOnDevice(
+        pictures: [IncomingPicture],
         translate: ([TextBlock]) async throws -> [TranslatedBlock],
         onProgress: (Int) -> Void = { _ in }
     ) async throws -> LastResultStore.Snapshot {
         var screens: [[TranslatedBlock]] = []
         var first: (original: UIImage, rendered: UIImage)?
 
-        for (index, image) in images.enumerated() {
+        for (index, picture) in pictures.enumerated() {
             onProgress(index)
-            guard let cgImage = image.cgImage else { continue }
-            let read = BlockGrouping.group(try VisionOCR.recognize(cgImage: cgImage))
-            guard !read.isEmpty else { continue }
+            let (image, lines) = try read(picture, number: index + 1, of: pictures.count)
+            let grouped = BlockGrouping.group(lines)
+            guard !grouped.isEmpty else { continue }
 
             // Prices and times pass through, as they do in the pipeline.
-            let words = read.filter { TextNormalization.isTranslatable($0.text) }
+            let words = grouped.filter { TextNormalization.isTranslatable($0.text) }
             let english = Dictionary(
                 try await translate(words).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
             )
-            let blocks = read.map { block in
+            let blocks = grouped.map { block in
                 english[block.id] ?? TranslatedBlock(
                     id: block.id, sourceText: block.text, translatedText: block.text, box: block.box
                 )
             }
             screens.append(blocks)
-            if first == nil { first = (image, OverlayRenderer.render(image: image, blocks: blocks)) }
+            if first == nil {
+                first = (Picture.resting(image), OverlayRenderer.render(image: image, blocks: blocks))
+            }
         }
         guard let first else { throw Failure.noTextFound }
 

@@ -63,7 +63,50 @@ final class PictureTests: XCTestCase {
             UIColor.white.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 6000, height: 4000))
         }
-        XCTAssertEqual(Picture.upright(large).size, CGSize(width: 4096, height: 2731))
+        XCTAssertEqual(Picture.upright(large).size, CGSize(width: 4243, height: 2828))
+    }
+
+    func testATallPageStaysLegible() throws {
+        // Four screens joined into one: long, but no larger than a photo.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 1206, height: 9000)
+        let tall = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        XCTAssertEqual(Picture.upright(tall).size, size)
+    }
+
+    /// The share sheet's pictures wait as files and are opened one by one.
+    func testAFileIsOpenedAsThePictureItWas() throws {
+        let original = try example()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        try XCTUnwrap(original.pngData()).write(to: file)
+        XCTAssertTrue(Picture.isOne(at: file))
+        let opened = try XCTUnwrap(IncomingPicture.file(file).open())
+        XCTAssertEqual(opened.size, CGSize(width: original.size.width * original.scale, height: original.size.height * original.scale))
+        XCTAssertTrue(try read(opened).contains("Akkoord"))
+
+        try Data("geen plaatje".utf8).write(to: file)
+        XCTAssertFalse(Picture.isOne(at: file))
+        XCTAssertNil(IncomingPicture.file(file).open())
+    }
+
+    /// Everything the example says, and where. The positions are kept with
+    /// the pictures: they are what the drawing starts from.
+    func testTheExampleIsReadWhole() throws {
+        let found = try VisionOCR.recognize(cgImage: XCTUnwrap(example().cgImage))
+        let text = found.map(\.text).joined(separator: "\n")
+        for line in ["Voorbeeld Energie", "termijnbedrag", "februari 2027", "Huidig bedrag", "176,00", "januari 2027", "Akkoord", "Bedrag aanpassen", "Facturen"] {
+            XCTAssertTrue(text.contains(line), "\(line) is missing:\n\(text)")
+        }
+        let attachment = XCTAttachment(data: try JSONEncoder().encode(found), uniformTypeIdentifier: "public.json")
+        attachment.name = "reading"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func attach(_ image: UIImage, _ name: String) {

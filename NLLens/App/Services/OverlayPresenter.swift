@@ -36,9 +36,9 @@ final class OverlayPresenter: ObservableObject {
     @Published private(set) var progress: Progress?
     @Published private(set) var failure: String?
     /// Pictures for Apple's translator, which only works from a view.
-    @Published private(set) var onDevice: [UIImage]?
+    @Published private(set) var onDevice: [IncomingPicture]?
     /// Pictures that arrived before the first-launch choice was made.
-    @Published var waiting: [UIImage]?
+    @Published var waiting: [IncomingPicture]?
 
     private var current: Run?
 
@@ -69,9 +69,9 @@ final class OverlayPresenter: ObservableObject {
     }
 
     @MainActor
-    func translateOnDevice(_ images: [UIImage], run: Run) {
+    func translateOnDevice(_ pictures: [IncomingPicture], run: Run) {
         guard run == current else { return }
-        onDevice = images
+        onDevice = pictures
     }
 
     /// From Apple's translator, whose view knows nothing of runs. If the stage

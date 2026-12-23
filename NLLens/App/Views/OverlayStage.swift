@@ -15,8 +15,8 @@ struct OverlayStage: View {
             OverlayViewerView(snapshot: snapshot, onDismiss: onClose)
         } else if let message = presenter.failure {
             TranslationFailureView(message: message, onDismiss: onClose)
-        } else if let images = presenter.onDevice {
-            OnDeviceRunView(images: images, presenter: presenter, onClose: onClose)
+        } else if let pictures = presenter.onDevice {
+            OnDeviceRunView(pictures: pictures, presenter: presenter, onClose: onClose)
         } else {
             TranslationProgressView(
                 progress: presenter.progress ?? .init(completed: 0, total: 1), onClose: onClose

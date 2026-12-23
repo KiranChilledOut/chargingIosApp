@@ -20,7 +20,7 @@ final class FlowTests: XCTestCase {
 
         app.buttons["Continue"].tap()
         wait(for: app.staticTexts["May NL Lens use cloud AI?"])
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Nebius'")).firstMatch.exists,
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Nebius'")).firstMatch.exists,
                       "who receives it is named before the question is answered")
         picture("02-choice")
 
@@ -75,8 +75,9 @@ final class FlowTests: XCTestCase {
         wait(for: field)
         field.tap()
         field.typeText("Do I have to accept this?")
-        app.buttons["Send"].tap()
-        wait(for: app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'untick the box'")).firstMatch, 40)
+        // The keyboard has a Send of its own, which does the same.
+        app.buttons["Send"].firstMatch.tap()
+        wait(for: app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'untick the box'")).firstMatch, 40)
         picture("09-chat")
 
         app.buttons["Close"].tap()
@@ -100,7 +101,7 @@ final class FlowTests: XCTestCase {
         field.tap()
         field.typeText("I don't agree with the new amount. Could you lower it to 155 euros?")
         app.buttons["Translate to Dutch"].tap()
-        wait(for: app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'termijnbedrag'")).firstMatch, 30)
+        wait(for: app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'termijnbedrag'")).firstMatch, 30)
         picture("12-write")
     }
 
@@ -110,6 +111,35 @@ final class FlowTests: XCTestCase {
     @MainActor
     func testTranslateToEnglishFromTheShareSheet() {
         let app = launch()
+        share(in: app, picture: "13-share-sheet")
+
+        wait(for: app.buttons["Read as text"], 60)
+        picture("14-on-top")
+        app.buttons["Explain this screen"].tap()
+        wait(for: app.staticTexts["Watch out"], 40)
+        picture("15-explained-on-top")
+
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
+        wait(for: app.images["The example, in Dutch"])
+        picture("16-back-where-it-was")
+    }
+
+    /// Two at once, as files: what sharing screenshots from Photos does. They
+    /// become one text, and what is on both of them appears in it once.
+    @MainActor
+    func testSeveralScreenshotsBecomeOneText() {
+        let app = launch("-files")
+        share(in: app)
+
+        let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Your monthly payment is going up'"))
+        wait(for: heading.firstMatch, 60)
+        XCTAssertEqual(heading.count, 1)
+        picture("17-several-as-one")
+    }
+
+    @MainActor
+    private func share(in app: XCUIApplication, picture name: String? = nil) {
         wait(for: app.tabBars.buttons["Settings"], 30)
         app.tabBars.buttons["Settings"].tap()
         let developer = app.buttons["Developer"]
@@ -121,20 +151,11 @@ final class FlowTests: XCTestCase {
         let action = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == 'Translate to English'")
         ).firstMatch
-        if !action.waitForExistence(timeout: 20) { app.swipeUp() }
-        picture("13-share-sheet")
+        _ = action.waitForExistence(timeout: 20)
+        for _ in 0..<3 where !(action.exists && action.isHittable) { app.swipeUp() }
+        if let name { picture(name) }
         wait(for: action, 10)
         action.tap()
-
-        wait(for: app.buttons["Read as text"], 60)
-        picture("14-on-top")
-        app.buttons["Explain this screen"].tap()
-        wait(for: app.staticTexts["Watch out"], 40)
-        picture("15-explained-on-top")
-
-        app.buttons["Close"].tap()
-        XCTAssertTrue(app.buttons["Read as text"].waitForNonExistence(timeout: 15))
-        picture("16-back-where-it-was")
     }
 
     // MARK: -

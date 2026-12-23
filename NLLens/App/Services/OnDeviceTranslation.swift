@@ -12,7 +12,7 @@ import NLLensCore
 /// one that works.
 struct OnDeviceRunView: View {
 
-    let images: [UIImage]
+    let pictures: [IncomingPicture]
     @ObservedObject var presenter: OverlayPresenter
     var onClose: () -> Void
 
@@ -21,7 +21,7 @@ struct OnDeviceRunView: View {
 
     var body: some View {
         TranslationProgressView(
-            progress: .init(completed: completed, total: images.count),
+            progress: .init(completed: completed, total: pictures.count),
             note: "On this iPhone. Nothing is sent.",
             onClose: onClose
         )
@@ -42,7 +42,7 @@ struct OnDeviceRunView: View {
 
     private func run(_ session: TranslationSession) async {
         do {
-            let snapshot = try await ScreenTranslator.translateOnDevice(images: images) { blocks in
+            let snapshot = try await ScreenTranslator.translateOnDevice(pictures: pictures) { blocks in
                 try await Self.translate(blocks, with: session)
             } onProgress: { done in
                 completed = done

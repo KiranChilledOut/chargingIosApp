@@ -38,8 +38,11 @@ struct OwnerSettingsView: View {
 
             Section {
                 Button("Share the example picture") { sharingExample = true }
+                if let least = Headroom.least {
+                    LabeledContent("Memory left, at the tightest", value: "\(least) MB")
+                }
             } footer: {
-                Text("A quick way to try Translate to English in the share sheet.")
+                Text("A quick way to try Translate to English in the share sheet. iOS gives it about 120 MB and closes it when that runs out, so this is worth a look after sharing several pictures.")
             }
 
             Section {
@@ -187,11 +190,7 @@ struct OwnerSettingsView: View {
                 }
             }
         }
-        .sheet(isPresented: $sharingExample) {
-            if let example = UIImage(named: "Example") {
-                ShareSheet(items: [example]).ignoresSafeArea()
-            }
-        }
+        .fullScreenCover(isPresented: $sharingExample) { ExampleScreen() }
         .navigationTitle("Developer")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: textModel) { _, newValue in AppEnvironment.shared.textModel = newValue }
@@ -258,6 +257,50 @@ struct OwnerSettingsView: View {
         let stored = Keychain.key(for: .tavily)
         storedKeyPreview = TavilyClient.preview(of: stored)
         keyCheck = await TavilyClient(apiKey: stored).check()
+    }
+}
+
+/// The example as if it were an app of its own, with the share sheet over it.
+/// Translate to English opens on top of this, and closing it comes back here.
+private struct ExampleScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var sharing = false
+
+    var body: some View {
+        Image("Example")
+            .resizable()
+            .ignoresSafeArea()
+            .statusBarHidden()
+            .accessibilityLabel("The example, in Dutch")
+            .onTapGesture { sharing = true }
+            .overlay(alignment: .topTrailing) {
+                if !hidesClose {
+                    Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                        .foregroundStyle(.white, .black.opacity(0.4))
+                        .padding(Theme.Space.l)
+                }
+            }
+            .task { sharing = true }
+            .sheet(isPresented: $sharing) {
+                ShareSheet(items: items).ignoresSafeArea().presentationDetents([.medium, .large])
+            }
+    }
+
+    private var hidesClose: Bool {
+        #if DEBUG
+        return Demo.isOn
+        #else
+        return false
+        #endif
+    }
+
+    private var items: [Any] {
+        #if DEBUG
+        if let files = Demo.filesToShare() { return files }
+        #endif
+        return UIImage(named: "Example").map { [$0] } ?? []
     }
 }
 

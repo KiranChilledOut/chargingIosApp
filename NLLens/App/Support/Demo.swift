@@ -1,6 +1,6 @@
 #if DEBUG
-import Foundation
 import NLLensCore
+import UIKit
 
 /// The app with its answers written down in advance, for the simulator.
 ///
@@ -29,6 +29,18 @@ enum Demo {
             environment.hasAgreedToCloudAI = false
         } else {
             environment.choose(cloudAI: !arguments.contains("-offline"))
+        }
+    }
+
+    /// With `-files`, two pictures as files, the way screenshots are shared.
+    /// Without, the example goes out as a picture in memory, which is the
+    /// other way apps do it.
+    static func filesToShare() -> [URL]? {
+        guard ProcessInfo.processInfo.arguments.contains("-files"),
+              let picture = UIImage(named: "Example")?.pngData() else { return nil }
+        return (1...2).compactMap { number in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("Schermafbeelding \(number).png")
+            return (try? picture.write(to: file)) == nil ? nil : file
         }
     }
 

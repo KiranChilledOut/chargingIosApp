@@ -29,7 +29,7 @@ struct WelcomeView: View {
     // MARK: - What it is
 
     private var introduction: some View {
-        page {
+        page(startsLow: true) {
             Image("Logo")
                 .resizable()
                 .frame(width: 84, height: 84)
@@ -56,7 +56,7 @@ struct WelcomeView: View {
             }
             .padding(.top, Theme.Space.s)
         } actions: {
-            Button("Continue") { choosing = true }
+            Button { choosing = true } label: { Text("Continue").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
         }
     }
@@ -64,12 +64,12 @@ struct WelcomeView: View {
     // MARK: - The question
 
     private var choice: some View {
-        page {
+        page(startsLow: startsAtChoice) {
             Text("May NL Lens use cloud AI?")
                 .font(.title.weight(.bold))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("It gives the best translations, and it is what explains a screen, answers questions and checks for scams. It means sending what is on the screen to another company.")
+            Text("It translates best, and explaining, questions and the scam check need it. What is on the screen is sent to another company.")
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -93,11 +93,11 @@ struct WelcomeView: View {
                     .font(.callout)
             }
         } actions: {
-            Button("Allow cloud AI") { finish(true) }
+            Button { finish(true) } label: { Text("Allow cloud AI").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
-            Button("No, only on this iPhone") { finish(false) }
+            Button { finish(false) } label: { Text("No, only on this iPhone").frame(maxWidth: .infinity) }
                 .buttonStyle(.bordered)
-            Text("On this iPhone, Apple's translator does simpler translations and nothing is sent. You can change this in Settings at any time.")
+            Text("Only on this iPhone means simpler translations, and nothing is sent. You can change it in Settings.")
                 .font(Theme.Typeface.detail)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -116,13 +116,15 @@ struct WelcomeView: View {
     /// The answer stays on screen while the text scrolls, whatever the text
     /// size: a choice nobody can find is not a choice.
     private func page(
+        startsLow: Bool = false,
         @ViewBuilder content: () -> some View, @ViewBuilder actions: () -> some View
     ) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xl) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Theme.Space.xl)
-                .padding(.vertical, Theme.Space.xxl)
+                .padding(.top, startsLow ? Theme.Space.xxl : Theme.Space.s)
+                .padding(.bottom, Theme.Space.l)
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
@@ -150,7 +152,7 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.hair) {
                     Text(title).font(.headline)
                     Text(text)
-                        .font(.callout)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

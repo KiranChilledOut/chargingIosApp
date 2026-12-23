@@ -60,9 +60,9 @@ struct RootView: View {
             Color.clear.fullScreenCover(isPresented: $asking) {
                 WelcomeView {
                     asking = false
-                    guard let images = presenter.waiting else { return }
+                    guard let pictures = presenter.waiting else { return }
                     presenter.waiting = nil
-                    Task { await TranslationRun.start(images) }
+                    Task { await TranslationRun.start(pictures) }
                 }
             }
         }

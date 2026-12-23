@@ -237,10 +237,17 @@ struct OverlayViewerView: View {
             chromeBar
             Spacer()
             Text(hintText)
-                .foregroundStyle(.white.opacity(0.9))
-                .pill(tint: .white)
+                .font(Theme.Typeface.caption)
+                .padding(.horizontal, Theme.Space.m)
+                .padding(.vertical, Theme.Space.s)
+                .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, Theme.Space.xl)
         }
+        // Dark glass with white on it, whatever the screen underneath looks
+        // like. In the accent colour the controls vanished on a green header.
+        .foregroundStyle(.white)
+        .tint(.white)
+        .environment(\.colorScheme, .dark)
     }
 
     /// The one line of status the viewer shows, and only while the chrome is
