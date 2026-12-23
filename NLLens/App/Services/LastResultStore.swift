@@ -87,6 +87,14 @@ public enum LastResultStore {
         )
     }
 
+    /// The last screen's text, without loading its pictures.
+    static var englishText: String? {
+        guard let data = try? Data(contentsOf: metadataURL),
+              let payload = try? JSONDecoder().decode(Persisted.self, from: data)
+        else { return nil }
+        return payload.pairs.map(\.translatedText).joined(separator: "\n")
+    }
+
     public static func clear() {
         for url in [renderedURL, originalURL, metadataURL] {
             try? FileManager.default.removeItem(at: url)

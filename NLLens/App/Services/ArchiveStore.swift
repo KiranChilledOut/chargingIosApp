@@ -150,13 +150,17 @@ public enum ArchiveStore {
         try? write(entries)
     }
 
+    /// Deleting something means it is gone, so the copy the Screen tab shows
+    /// goes too when it is the same screen.
     public static func delete(_ entry: ArchiveEntry) {
         try? FileManager.default.removeItem(at: imageURL(for: entry.id))
         try? write(all().filter { $0.id != entry.id })
+        if LastResultStore.englishText == entry.englishText { LastResultStore.clear() }
     }
 
     public static func deleteAll() {
         try? FileManager.default.removeItem(at: directory)
+        LastResultStore.clear()
     }
 
     // MARK: - Plumbing

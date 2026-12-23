@@ -2,10 +2,11 @@
 #
 #   core       the logic and the server, on Linux: tests, then the app's code
 #              and the server's code talking to each other
-#   store      an App Store build, taken apart and checked for keys and for
-#              what Apple requires
 #   simulator  the app and its share-sheet extension running, with pictures
-#   build      a signed-by-nobody .ipa for SideStore, attached to a release
+#   build      an App Store build, taken apart and checked for keys and for
+#              what Apple requires; then a signed-by-nobody .ipa for SideStore
+#   release    that .ipa put where a phone can download it, from main only and
+#              only when all of the above passed
 #
 # Nothing here has a key or an Apple credential. The .ipa is re-signed on the
 # phone with your own Apple ID.
@@ -47,38 +48,6 @@ jobs:
         run: swift --version && swift test --parallel
       - name: The app's code against the server's code
         run: server/e2e/run.sh
-
-  store:
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: A build without a server is refused
-        run: |
-          if xcodebuild -project NLLens.xcodeproj -scheme NLLens -configuration Release \
-              -sdk iphoneos -derivedDataPath .build-refused CODE_SIGNING_ALLOWED=NO build > refused.log 2>&1; then
-            echo "It was built anyway."; exit 1
-          fi
-          grep "No server is set" refused.log
-
-      # Made-up values, passed the way setup.sh passes yours.
-      - name: Build as for the App Store
-        run: |
-          set -o pipefail
-          printf '%s\n' 'DEVELOPMENT_TEAM = TEAM123456' 'APP_BUNDLE_ID = com.example.standin' \
-            'RELAY_HOST = relay.example.com' > Config/Local.xcconfig
-          xcodebuild -project NLLens.xcodeproj -scheme NLLens -configuration Release \
-            -sdk iphoneos -derivedDataPath .build-store CODE_SIGNING_ALLOWED=NO build 2>&1 \
-            | tee build.log | grep -E "error:|warning: |BUILD" | sort -u || true
-          test -f .build-store/Build/Products/Release-iphoneos/NLLens.app/NLLens
-
-      - name: Nothing in it that should not be, everything in it that should
-        run: |
-          APP=.build-store/Build/Products/Release-iphoneos/NLLens.app
-          python3 Scripts/check-store-build.py "$APP"
-          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.example.standin
-          find "$APP" -maxdepth 3 | sort; du -sh "$APP"
 
   simulator:
     runs-on: macos-latest
@@ -138,17 +107,41 @@ jobs:
           retention-days: 14
 
   build:
-    needs: core
     runs-on: macos-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
+      - name: A build without a server is refused
+        run: |
+          if xcodebuild -project NLLens.xcodeproj -scheme NLLens -configuration Release \
+              -sdk iphoneos -derivedDataPath .build-refused CODE_SIGNING_ALLOWED=NO build > refused.log 2>&1; then
+            echo "It was built anyway."; exit 1
+          fi
+          grep "No server is set" refused.log
+
+      # Made-up values, passed the way setup.sh passes yours.
+      - name: Build as for the App Store
+        run: |
+          set -o pipefail
+          printf '%s\n' 'DEVELOPMENT_TEAM = TEAM123456' 'APP_BUNDLE_ID = com.example.standin' \
+            'RELAY_HOST = relay.example.com' > Config/Local.xcconfig
+          xcodebuild -project NLLens.xcodeproj -scheme NLLens -configuration Release \
+            -sdk iphoneos -derivedDataPath .build-store CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee build.log | grep -E "error:|warning: |BUILD" | sort -u || true
+          test -f .build-store/Build/Products/Release-iphoneos/NLLens.app/NLLens
+
+      - name: Nothing in it that should not be, everything in it that should
+        run: |
+          APP=.build-store/Build/Products/Release-iphoneos/NLLens.app
+          python3 Scripts/check-store-build.py "$APP"
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.example.standin
+          find "$APP" -maxdepth 3 | sort; du -sh "$APP"
+          rm Config/Local.xcconfig
+
       # With the key screens in it: whoever installs this brings their own
       # Nebius key, because the server only answers copies signed by its owner.
-      - name: Build
+      - name: Build for SideStore
         run: |
           set -o pipefail
           xcodebuild \
@@ -200,14 +193,34 @@ jobs:
       - name: Verify the .ipa is installable
         run: python3 Scripts/verify-ipa.py NLLens.ipa
 
-      # A release asset rather than a build artifact: artifacts download as a
-      # zip, and a zip containing an .ipa is awkward to open on a phone. A
-      # release asset is the raw file, one tap from Safari into SideStore.
-      # Only from main: a build of another branch is a check, not a release.
-      - name: Publish the build
+      - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
+        with:
+          name: NLLens.ipa
+          path: NLLens/NLLens.ipa
+          retention-days: 3
+
+  # A release asset rather than a build artifact: artifacts download as a zip,
+  # and a zip containing an .ipa is awkward to open on a phone. A release asset
+  # is the raw file, one tap from Safari into SideStore.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [core, simulator, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NLLens.ipa
+      - name: Publish the build
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="ios-${{ github.run_number }}"
 

@@ -131,6 +131,18 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Translate to English")
     }
 
+    func testDeletingAScreenDeletesEveryCopyOfIt() throws {
+        let picture = try XCTUnwrap(UIImage(named: "Example"))
+        let line = TranslatedBlock(id: 0, sourceText: "Geheim", translatedText: "Secret \(UUID())", box: BoundingBox(x: 0, y: 0, width: 1, height: 0.1))
+        LastResultStore.store(original: picture, rendered: picture, outcome: TranslationOutcome(blocks: [line]))
+        let entry = try XCTUnwrap(ArchiveStore.save(snapshot: XCTUnwrap(LastResultStore.load())))
+
+        ArchiveStore.delete(entry)
+
+        XCTAssertFalse(ArchiveStore.all().contains { $0.id == entry.id })
+        XCTAssertNil(LastResultStore.load(), "the Screen tab would still have shown it")
+    }
+
     /// Nothing may be sent before someone has agreed to it, whatever else is
     /// set up.
     func testNothingCanBeSentWithoutAYes() async throws {
