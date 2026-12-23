@@ -142,11 +142,11 @@ and the translation is drawn to look like the screen it covers.
   file that uses `UIApplication.shared` will not compile there.
 - **iOS ends it at about 120 MB**, and an opened screenshot is 13 of those. So
   shared pictures wait as files (`IncomingPicture`), are opened one at a time,
-  and are no larger than `Picture.mostPixels`. Text recognition keeps a few
-  megabytes every time and does not give them back, which is why
-  `Headroom.fitsAnotherPicture` asks before each one instead of there being a
-  number of pictures that is safe. Builds run from Xcode show how close the last
-  share came, under Settings, Developer: only a real phone can tell.
+  and are no larger than `Picture.mostPixels`. How much text recognition takes
+  is not known: someone measured 3 to 15 MB more after every call, on a Mac.
+  So there is no safe number of pictures, and `Headroom.fitsAnotherPicture` asks
+  before each one. Builds run from Xcode show how close the last share came,
+  under Settings, Developer: only a real phone can tell.
 - **An app shares a picture as a file, as data, or as an object in memory**, and
   the last only answers `loadItem`. `loadFileRepresentation` alone said "There
   was no picture" to those; the simulator test shares both ways.

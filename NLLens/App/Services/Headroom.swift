@@ -14,9 +14,9 @@ enum Headroom {
         return bytes > 0 ? Int(bytes) / 1_048_576 : nil
     }
 
-    /// Whether another picture can be opened and read. Text recognition keeps
-    /// a little more each time and does not give it back, so this is asked
-    /// before every one instead of counting pictures.
+    /// Whether another picture can be opened and read. Text recognition may
+    /// hold on to a little more each time, so this is asked before every one
+    /// instead of counting pictures.
     static var fitsAnotherPicture: Bool {
         guard BuildSettings.isExtension, let megabytes else { return true }
         return megabytes >= 35
