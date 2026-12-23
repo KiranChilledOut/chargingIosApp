@@ -49,8 +49,9 @@ ZERO_DATA_RETENTION = "REPLACE_WITH_ZERO_DATA_RETENTION"
 # own phone has no limit but counts towards the total.
 TOTAL_DAILY_USD = "3"
 DEVICE_DAILY_USD = "0.10"
-# Nebius's price for the first text model, per million tokens. Update these
-# when you change the model or Nebius changes its price.
+# Nebius's price per million tokens, of the dearest model below: all of them are
+# counted at this price, so no day costs more than it says. Update these when
+# you change a model or Nebius changes its prices.
 PRICE_INPUT_USD = "0.30"
 PRICE_OUTPUT_USD = "1.20"
 # Web lookups. Tavily's free plan is 1,000 a month.

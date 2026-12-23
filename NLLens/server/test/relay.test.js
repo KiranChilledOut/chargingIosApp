@@ -435,11 +435,31 @@ test('searches have their own limits', async () => {
   assert.equal((await look(one)).status, 200);
   assert.equal((await look(one)).status, 200);
   await refuses(await look(one), 429, 'search_limit');
+  assert.equal((await look(two)).status, 200);
   await refuses(await look(two), 429, 'search_limit');
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+});
+
+test('a lookup that did not happen is not counted, for anyone', async () => {
+  Object.assign(env, { DEVICE_DAILY_SEARCHES: '1', TOTAL_DAILY_SEARCHES: '2' });
+  const counted = async (who) => Number((await env.DB.prepare('SELECT searches FROM usage WHERE device = ?').bind(who).first())?.searches ?? 0);
+  const [eager, other] = [await enrolled(), await enrolled()];
+  const look = (phone) => phone.request('POST', '/v1/search', { query: 'x' });
+
   upstream = () => reply({ detail: { error: 'plan limit' } }, 432);
-  Object.assign(env, { DEVICE_DAILY_SEARCHES: '50', TOTAL_DAILY_SEARCHES: '50' });
-  await refuses(await look(two), 503, 'unavailable');
+  await refuses(await look(eager), 503, 'unavailable');
+  upstream = () => { throw new Error('down'); };
+  await refuses(await look(eager), 502, 'upstream');
+  upstream = () => reply({ detail: 'too vague' }, 400);
+  await refuses(await look(eager), 400, 'upstream');
+  assert.equal(await counted('all'), 0);
+
+  upstream = () => reply({ results: [] });
+  assert.equal((await look(eager)).status, 200);
+  // Someone with many questions, long after their own lookups ran out.
+  await Promise.all(Array.from({ length: 20 }, async () => refuses(await look(eager), 429, 'search_limit')));
+  assert.deepEqual([await counted(eager.id), await counted('all')], [1, 1]);
+  assert.equal((await look(other)).status, 200);
 });
 
 // MARK: - Being forgotten

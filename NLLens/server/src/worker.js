@@ -29,7 +29,8 @@ const DEFAULTS = {
   // Dollars per UTC day: one phone, and all phones together.
   DEVICE_DAILY_USD: 0.1,
   TOTAL_DAILY_USD: 3,
-  // Nebius's price for the first text model, per million tokens.
+  // Nebius's price per million tokens, of the dearest model below. The others
+  // are counted at the same price, so no day costs more than it says.
   PRICE_INPUT_USD: 0.3,
   PRICE_OUTPUT_USD: 1.2,
   DEVICE_DAILY_REQUESTS: 300,
@@ -462,21 +463,25 @@ async function search(env, ctx, device, body) {
   if (!query) throw new Refusal(400, 'bad_request', 'Nothing to search for.');
 
   await countSearch(env, ctx, device);
-  let upstream;
+  let answered = false;
   try {
-    upstream = await ctx.fetch(`${trimSlash(setting(env, 'TAVILY_BASE_URL'))}/search`, {
+    const upstream = await ctx.fetch(`${trimSlash(setting(env, 'TAVILY_BASE_URL'))}/search`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` },
       // Fixed here, not taken from the request: a deeper search costs double.
       body: JSON.stringify({ query, search_depth: 'basic', max_results: clamp(Number(input.max_results) || 5, 1, 5), include_answer: true }),
     });
+    const answer = await upstream.text();
+    if (!upstream.ok) return refusedUpstream(upstream.status, answer, 'Tavily', env.TAVILY_API_KEY, ctx);
+    answered = true;
+    return new Response(answer, { headers: JSON_HEADERS });
   } catch (error) {
+    if (error instanceof Refusal) throw error;
     ctx.log('Tavily unreachable:', error?.name);
     throw new Refusal(502, 'upstream', 'Search did not answer.');
+  } finally {
+    if (!answered) await uncountSearch(env, ctx, device);
   }
-  const answer = await upstream.text();
-  if (!upstream.ok) return refusedUpstream(upstream.status, answer, 'Tavily', env.TAVILY_API_KEY, ctx);
-  return new Response(answer, { headers: JSON_HEADERS });
 }
 
 /**
@@ -552,8 +557,16 @@ async function countSearch(env, ctx, device) {
   if (device.plan === 'owner') return;
   if (Number(mine.results[0].searches) > setting(env, 'DEVICE_DAILY_SEARCHES')
     || Number(everyone.results[0].searches) > setting(env, 'TOTAL_DAILY_SEARCHES')) {
+    await uncountSearch(env, ctx, device);
     throw new Refusal(429, 'search_limit', 'No web lookups left today.', { resets: midnight(ctx.now) });
   }
+}
+
+/** Nothing was looked up, so nothing is counted. Otherwise one person with many
+ * questions, all of them refused, would use up everyone's lookups. */
+async function uncountSearch(env, ctx, device) {
+  await env.DB.batch([device.id, EVERYONE].map((who) =>
+    env.DB.prepare('UPDATE usage SET searches = searches - 1 WHERE device = ? AND day = ?').bind(who, day(ctx.now))));
 }
 
 /** Millionths of a dollar for this many tokens. */
