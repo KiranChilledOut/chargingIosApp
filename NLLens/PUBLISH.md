@@ -10,8 +10,11 @@ Tavily keys.
 
 ## 1. Put your server online
 
+On your Mac, in Terminal:
+
 ```bash
-cd NLLens
+git clone https://github.com/KiranChilledOut/chargingIosApp.git
+cd chargingIosApp/NLLens
 ./setup.sh
 ```
 
