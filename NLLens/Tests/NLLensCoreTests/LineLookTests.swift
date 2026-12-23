@@ -2,7 +2,7 @@ import XCTest
 @testable import NLLensCore
 
 /// Real letters, saved as how much of each pixel they cover: a few lines in
-/// Inter and Roboto, as a browser draws them at an iPhone's density.
+/// Inter, Roboto and Open Sans, as a browser draws them at an iPhone's density.
 struct Letters: Decodable {
     var name: String
     var text: String
@@ -132,6 +132,7 @@ final class LineLookTests: XCTestCase {
                 XCTAssertEqual(look.baseline, 110, accuracy: 0.04 * letters.size, what)
                 XCTAssertEqual(look.left, 40, accuracy: 1, what)
                 XCTAssertEqual(look.right, Double(40 + letters.width), accuracy: 1, what)
+                XCTAssertFalse(look.iconBefore || look.iconAfter, what)
                 XCTAssertEqual(look.start, 40 + letters.start, accuracy: 0.06 * letters.size, what)
                 XCTAssertEqual(look.weight, letters.weight >= 650 ? .bold : .regular, what)
                 XCTAssertEqual(look.ink, .white, what)
@@ -183,9 +184,10 @@ final class LineLookTests: XCTestCase {
     /// The box that extends your contract by a year has to stay on the screen.
     func testATickBoxIsNotPartOfTheText() {
         let letters = Letters.all["label"]!
-        for isRead in [true, false] {
+        for (isRead, isTicked) in [(true, true), (true, false), (false, true)] {
             var picture = TestPicture()
             picture.fill(60..<132, 60..<132, green)
+            if !isTicked { picture.fill(66..<126, 66..<126, .white) }
             picture.write(letters, left: 168, baseline: 110)
             var box = TestPicture.box(letters, left: 168, baseline: 110)
             if isRead { box.left = 58 }

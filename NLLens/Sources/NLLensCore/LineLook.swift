@@ -557,9 +557,9 @@ private struct Measuring {
 
     /// The box without an icon at either end that was read as a letter.
     ///
-    /// Either it is no letter by the look of it, filled in or closed at the top
-    /// and the bottom like a box, or it was read as a single character and
-    /// stands further off than words do from each other. "U" is a word too.
+    /// Either it is no letter by the look of it, or it was read as a single
+    /// character and stands further off than words do from each other. "U" is a
+    /// word too.
     private func withoutIcons(
         _ coverage: Coverage, _ x: Range<Int>, _ y: Range<Int>
     ) -> (columns: Range<Int>, before: Bool, after: Bool) {
@@ -570,20 +570,25 @@ private struct Measuring {
 
         /// Where the words begin, seen from one end, if an icon comes first.
         func start(_ order: [Int], word: Substring) -> Int? {
-            guard let from = order.firstIndex(where: { isInk[$0] }) else { return nil }
-            var last = from
-            for place in order.indices[from...] where isInk[order[place]] {
+            let places = order.indices.filter { isInk[order[$0]] }
+            guard let outer = places.first else { return nil }
+            var from = outer, last = outer
+            var words: Int?
+            for place in places.dropFirst() {
                 let gap = Double(place - last - 1)
                 if gap > 0.3 * size {
-                    let icon = [order[from], order[last]].sorted()
-                    guard Double(icon[1] - icon[0]) < 2.2 * size else { return nil }
-                    let columns = x.lowerBound + icon[0]..<x.lowerBound + icon[1] + 1
+                    let ends = [order[from], order[last]].sorted()
+                    let columns = x.lowerBound + ends[0]..<x.lowerBound + ends[1] + 1
                     let isAlone = word.count == 1 && gap > 0.65 * size
-                    return isAlone || looksDrawn(coverage, columns, y) ? order[place] : nil
+                    guard Double(place - outer) < 3 * size, isAlone || looksDrawn(coverage, columns, size: size, y) else { break }
+                    // An empty tick box is two strokes, one after the other:
+                    // its top and bottom are outside the box around the text.
+                    words = order[place]
+                    from = place
                 }
                 last = place
             }
-            return nil
+            return words
         }
         let left = start(Array(isInk.indices), word: spoken[0])
         let right = start(isInk.indices.reversed(), word: spoken[spoken.count - 1])
@@ -592,14 +597,22 @@ private struct Measuring {
         return (from..<to, left != nil, right != nil)
     }
 
-    private func looksDrawn(_ coverage: Coverage, _ columns: Range<Int>, _ y: Range<Int>) -> Bool {
-        let rows = y.map { row in columns.reduce(0.0) { $0 + coverage($1, row) } / Double(columns.count) }
-        guard let top = rows.firstIndex(where: { $0 > 0.02 }), let bottom = rows.lastIndex(where: { $0 > 0.02 }) else { return false }
-        let filled = rows[top...bottom].reduce(0, +) / Double(bottom - top + 1)
-        // A round corner takes a little off the very first and last rows.
-        let near = max(1, (bottom - top) / 8)
-        let isClosed = rows[top...min(bottom, top + near)].max()! > 0.7 && rows[max(top, bottom - near)...bottom].max()! > 0.7
-        return filled > 0.6 || (isClosed && columns.count > (bottom - top) / 2)
+    /// One shape rather than several letters, and taller than letters get: a
+    /// tick box, a round button, a pictogram. Or small and nearly solid: a
+    /// bullet.
+    private func looksDrawn(_ coverage: Coverage, _ columns: Range<Int>, size: Double, _ y: Range<Int>) -> Bool {
+        func ink(_ row: Int) -> Double { columns.reduce(0.0) { $0 + coverage($1, row) } }
+        guard var top = y.first(where: { ink($0) >= 1 }), var bottom = y.last(where: { ink($0) >= 1 }) else { return false }
+        // It may well stick out of the box around the text.
+        while top > 0, ink(top - 1) >= 1 { top -= 1 }
+        while bottom < height - 1, ink(bottom + 1) >= 1 { bottom += 1 }
+        let rows = top...bottom
+        guard columns.allSatisfy({ column in rows.contains { coverage(column, $0) > 0.3 } }) else { return false }
+
+        let wide = Double(columns.count), high = Double(rows.count)
+        if high > 1.35 * size { return true }
+        if high > 1.05 * size, wide > 0.75 * high, wide < 1.35 * high { return true }
+        return min(wide, high) > 0.25 * size && rows.reduce(0.0) { $0 + ink($1) } > 0.75 * wide * high
     }
 
     // MARK: Letters
