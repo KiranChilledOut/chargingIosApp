@@ -27,8 +27,10 @@ Two more shaped the design:
   language-correction pass that mangles Dutch words into English-looking ones.
   So correction is off, and a language model repairs the remaining noise from
   the context of the whole screen.
-- **Vision's boxes are precise; a language model's are not.** So geometry stays
-  on the phone, and the model gets only text. The picture itself is sent only to
+- **A language model does not know where things are.** So geometry stays on the
+  phone, and the model gets only text. The phone finds each line and measures
+  its letters: size, weight, colour, where they stand. That is what makes the
+  English look like the screen it covers. The picture itself is sent only to
   explain a screen or check it for scams.
 
 ## How it works
