@@ -4,7 +4,7 @@ From this folder to the App Store. The first time takes an afternoon, most of
 it in App Store Connect.
 
 You need a Mac with Xcode 26 or newer, your paid Apple Developer account,
-[Node.js](https://nodejs.org) 22 or newer, a free
+[Node.js](https://nodejs.org) 22.19 or newer, a free
 [Cloudflare](https://dash.cloudflare.com/sign-up) account, and your Nebius and
 Tavily keys.
 

@@ -8,7 +8,7 @@
 # shown, not saved on this Mac, and never in the app. Safe to run again: it
 # remembers your answers, and only asks for a key when you want to change it.
 #
-# Needs Node.js 22 or newer (nodejs.org) and a free Cloudflare account.
+# Needs Node.js 22.19 or newer (nodejs.org) and a free Cloudflare account.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -37,7 +37,9 @@ ask() {
 }
 
 command -v node >/dev/null || stop "Node.js is not installed. Get it from https://nodejs.org, then run this again."
-node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' || stop "Node.js $(node --version) is too old. Install version 22 or newer from https://nodejs.org."
+# What Cloudflare's own tool asks for, checked before you have typed anything.
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 19) ? 0 : 1)' \
+  || stop "Node.js $(node --version) is too old. Install version 22.19 or newer from https://nodejs.org."
 wrangler() { npx --yes wrangler@4 "$@"; }
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -73,7 +75,9 @@ echo "Token Factory account, on your profile page. The policy then says that not
 ask zero "Is Zero Data Retention on? yes/no" "$(from_answers zeroRetention)" '^(yes|no)$' "Type yes or no. Your policy says what you answer, so it has to be true."
 
 bold "3 of 4  Your server"
-wrangler whoami 2>&1 | grep -q "You are logged in" || wrangler login
+# The whole answer first, then a look in it: an older wrangler fails when its
+# reader stops early, which would pass for being logged out.
+[[ "$(wrangler whoami 2>&1 || true)" == *"You are logged in"* ]] || wrangler login
 database=$(from_answers database)
 if [ -z "$database" ]; then
   find_id() { grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1 || true; }
